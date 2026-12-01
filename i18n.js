@@ -1,6 +1,12 @@
 /* Where Mall — textes de l'interface : français, anglais, espagnol */
 const WM_I18N = {
   fr: {
+    modeRoute: "Itinéraire", modeOsm: "OpenStreetMap", osmLoading: "Chargement du plan OpenStreetMap…", osmLevels: "Étage :",
+    osmFail: "Le plan OpenStreetMap ne peut pas se charger ici, car la connexion à OpenStreetMap est bloquée. Il fonctionne sur le site en ligne (GitHub) et sur téléphone.",
+    osmNoIndoor: "Peu de données intérieures pour ce centre : une boutique n’apparaît que si un bénévole l’a cartographiée.",
+    osmFound: "{n} lieux trouvés dans OpenStreetMap.", osmNoMatch: "Pas encore dans OpenStreetMap : {s}.", osmOrder: "Les numéros relient vos arrêts dans l’ordre de visite (à vol d’oiseau).",
+    osmOpen: "Ouvrir sur OpenStreetMap", osmIndoor: "Voir l’intérieur sur indoor=", osmMe: "Ma position",
+    osmNote: "Données © les contributeurs OpenStreetMap (licence ODbL). Le trajet pas à pas reste calculé dans l’onglet Itinéraire.",
     legend: "Légende", lgRoute: "Trajet", lgLift: "Ascenseur", lgEsc: "Escalator", lgStairs: "Escaliers",
     wStraight: "avancez tout droit sur {m} m", wAt: "Au niveau de {s}, ", wLeft: "tournez à gauche", wRight: "tournez à droite", wThen: ", puis avancez sur {m} m", wPass: " en passant devant {s}", and: "et", iNextTo: ", à côté de {n}",
     lgYou: "Vous", lgStop: "Votre arrêt", lgFree: "Local", zone: "Zone", entryShort: "Entrée",
@@ -76,6 +82,12 @@ const WM_I18N = {
     reset_all: "Réinitialiser l’application", sure: "Toucher encore pour tout effacer", profile: "Profil"
   },
   en: {
+    modeRoute: "Route", modeOsm: "OpenStreetMap", osmLoading: "Loading the OpenStreetMap plan…", osmLevels: "Floor:",
+    osmFail: "The OpenStreetMap plan cannot load here because the connection to OpenStreetMap is blocked. It works on the live site (GitHub) and on phones.",
+    osmNoIndoor: "Little indoor data for this centre: a shop only appears if a volunteer has mapped it.",
+    osmFound: "{n} places found in OpenStreetMap.", osmNoMatch: "Not in OpenStreetMap yet: {s}.", osmOrder: "The numbers link your stops in visiting order (as the crow flies).",
+    osmOpen: "Open on OpenStreetMap", osmIndoor: "See the inside on indoor=", osmMe: "My location",
+    osmNote: "Data © OpenStreetMap contributors (ODbL licence). The step-by-step route is still worked out in the Route tab.",
     legend: "Key", lgRoute: "Route", lgLift: "Lift", lgEsc: "Escalator", lgStairs: "Stairs",
     wStraight: "go straight ahead for {m} m", wAt: "At {s}, ", wLeft: "turn left", wRight: "turn right", wThen: ", then walk {m} m", wPass: ", passing {s}", and: "and", iNextTo: ", next to {n}",
     lgYou: "You", lgStop: "Your stop", lgFree: "Unit", zone: "Zone", entryShort: "Entrance",
@@ -151,6 +163,12 @@ const WM_I18N = {
     reset_all: "Reset the app", sure: "Tap again to clear everything", profile: "Profile"
   },
   es: {
+    modeRoute: "Ruta", modeOsm: "OpenStreetMap", osmLoading: "Cargando el plano de OpenStreetMap…", osmLevels: "Planta:",
+    osmFail: "El plano de OpenStreetMap no puede cargarse aquí porque la conexión con OpenStreetMap está bloqueada. Funciona en el sitio en línea (GitHub) y en el móvil.",
+    osmNoIndoor: "Pocos datos interiores para este centro: una tienda solo aparece si un voluntario la ha cartografiado.",
+    osmFound: "{n} lugares encontrados en OpenStreetMap.", osmNoMatch: "Aún no está en OpenStreetMap: {s}.", osmOrder: "Los números unen tus paradas en orden de visita (en línea recta).",
+    osmOpen: "Abrir en OpenStreetMap", osmIndoor: "Ver el interior en indoor=", osmMe: "Mi ubicación",
+    osmNote: "Datos © colaboradores de OpenStreetMap (licencia ODbL). La ruta paso a paso se calcula en la pestaña Ruta.",
     legend: "Leyenda", lgRoute: "Ruta", lgLift: "Ascensor", lgEsc: "Escalera mecánica", lgStairs: "Escaleras",
     wStraight: "sigue recto {m} m", wAt: "A la altura de {s}, ", wLeft: "gira a la izquierda", wRight: "gira a la derecha", wThen: " y camina {m} m", wPass: ", pasando por {s}", and: "y", iNextTo: ", junto a {n}",
     lgYou: "Tú", lgStop: "Tu parada", lgFree: "Local", zone: "Zona", entryShort: "Entrada",

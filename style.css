@@ -394,3 +394,31 @@ body.contrast .lg-c { background: #000; color: var(--ink); border: 1px solid var
   .screen { padding-bottom: 100px; }
   .bar.sticky { bottom: 66px; }
 }
+
+/* plan OpenStreetMap */
+.modes { display: inline-grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--soft); padding: 4px; border-radius: 14px; margin: 10px 0 6px; }
+.modes button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; background: transparent; border-radius: 10px; padding: 8px 14px; min-height: 44px; font-weight: 800; color: var(--body); }
+.modes button.on { background: var(--card); color: var(--accent); box-shadow: 0 2px 8px rgba(43, 29, 99, .12); }
+.osmbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; min-height: 8px; }
+.osmbar .sub { margin: 0 4px 0 0; }
+.osmbar button { min-width: 48px; min-height: 44px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--paper); font-weight: 800; }
+.osmbar button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.map.osm { cursor: default; touch-action: auto; background: #E8E4F3; }
+.osm-actions { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-top: 10px; }
+.osm-actions .link { margin: 0; }
+.osm-fail { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; padding: 24px; color: var(--body); font-weight: 700; }
+.osm-fail .ic { width: 44px; height: 44px; color: var(--accent); }
+.osm-room { fill: #FBFAFE; fill-opacity: .9; stroke: #B9A3F7; }
+.osm-corridor { fill: #E4DCFA; fill-opacity: .9; stroke: none; }
+.osm-shop { fill: #FFFFFF; fill-opacity: .95; stroke: #6D3FD8; }
+.osm-stop { fill: #D9CCF8; stroke: #6D3FD8; stroke-width: 3; }
+.osm-order { stroke: #6D3FD8; fill: none; }
+.osm-dot { fill: #6D3FD8; stroke: #fff; }
+.osm-lbl { background: none; border: 0; display: flex; align-items: center; gap: 4px; white-space: nowrap; transform: translate(-50%, -50%); font: 800 12px "Nunito Sans", system-ui, sans-serif; color: #1F1547; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; pointer-events: none; }
+.osm-lbl b { background: #6D3FD8; color: #fff; border-radius: 50%; width: 22px; height: 22px; display: inline-grid; place-items: center; text-shadow: none; }
+.osm-lbl.stop span { color: #6D3FD8; }
+.osm-far .osm-lbl:not(.stop) span { display: none; }
+.osm-poi { background: #fff; border: 2px solid #6D3FD8; border-radius: 50%; color: #6D3FD8; font: 800 11px "Nunito Sans", sans-serif; display: grid !important; place-items: center; }
+.osm-poi.osm-lift { background: #2B1D63; color: #fff; border-color: #2B1D63; border-radius: 7px; }
+.osm-me { fill: #6D3FD8; stroke: #fff; } .osm-acc { fill: #6D3FD8; fill-opacity: .12; stroke: #6D3FD8; }
+.osm-tip { font-weight: 800; }

@@ -69,8 +69,9 @@
   function render() {
     applyBody(); save();
     const v = { home: vHome, geo: vGeo, account: vAccount, mall: vMall, needs: vNeeds, plan: vPlan, nav: vNav, profile: vProfile }[S.screen] || vHome;
+    if (typeof WM_OSM !== "undefined") WM_OSM.destroy();
     $("#app").innerHTML = topbar() + `<main class="screen s-${S.screen}">${v()}</main>`;
-    if (S.screen === "nav") { mountMap(); announceStep(false); }
+    if (S.screen === "nav") { if (S.mapMode === "osm") { mountOsm(); bindDest(); } else mountMap(); announceStep(false); }
     if (S.screen === "needs") bindSearch();
   }
   function go(screen) { S.screen = screen; render(); window.scrollTo(0, 0); const h = $("main h1"); if (h) { h.setAttribute("tabindex", "-1"); h.focus({ preventScroll: true }); } }
@@ -391,13 +392,15 @@
       <section class="mapwrap">
         <form class="sbar small" id="dform" role="search"><input id="dq" autocomplete="off" placeholder="${esc(t("changeDest"))}" aria-label="${esc(t("changeDest"))}"><button class="btn" type="submit">${ic("search")}<span class="hide-s"> ${esc(t("searchBtn"))}</span></button></form>
         <div id="dres" class="dres" hidden></div>
+        <div class="modes" role="tablist" aria-label="${esc(t("legend"))}"><button role="tab" data-act="mapMode" data-m="route" aria-selected="${S.mapMode !== "osm"}" class="${S.mapMode !== "osm" ? "on" : ""}">${ic("route")} ${esc(t("modeRoute"))}</button><button role="tab" data-act="mapMode" data-m="osm" aria-selected="${S.mapMode === "osm"}" class="${S.mapMode === "osm" ? "on" : ""}">${ic("globe")} ${esc(t("modeOsm"))}</button></div>
+        ${S.mapMode === "osm" ? osmBlock() : `
         <div class="floors" role="tablist">${mall().floors.map(f => `<button role="tab" data-act="floor" data-f="${f}" aria-selected="${f === curFloor()}" class="${f === curFloor() ? "on" : ""} ${floorHasRoute(f) ? "has" : ""}">${f}</button>`).join("")}</div>
         <div id="map" class="map ${picking ? "picking" : ""}" aria-label="${esc(t("demoMap"))}"></div>
         <div class="map-ctl"><button class="icb" data-act="zin" aria-label="${esc(t("zoomIn"))}">${ic("plus")}</button><button class="icb" data-act="zout" aria-label="${esc(t("zoomOut"))}">${ic("minus")}</button><button class="icb" data-act="zreset" aria-label="${esc(t("reset"))}">${ic("target")}</button></div>
         <div id="cont" class="cont"></div>
         ${picking ? `<div class="pickbar" role="status">${esc(t("tapMap"))} <button class="btn sm ghost" data-act="pickCancel">${esc(t("cancel"))}</button></div>` : ""}
         <div class="legend" aria-label="${esc(t("legend"))}"><span><i class="lg-you"></i>${esc(t("lgYou"))}</span><span><i class="lg-stop"></i>${esc(t("lgStop"))}</span><span><i class="lg-rt"></i>${esc(t("lgRoute"))}</span><span><b class="lg-c">A</b>${esc(t("lgLift"))}</span><span><b class="lg-c">E</b>${esc(t("lgEsc"))}</span><span><b class="lg-c">≡</b>${esc(t("lgStairs"))}</span><span><b class="lg-p">WC</b>${esc(SERVICES.wc[S.lang])}</span></div>
-        <p class="note tiny">${esc(t("demoMap"))} ${esc(t("noGps"))}</p>
+        <p class="note tiny">${esc(t("demoMap"))} ${esc(t("noGps"))}</p>`}
       </section>
       <section class="navpanel">
         ${finished ? `<div class="stepcard done"><p class="big">${esc(t("done"))}</p><div class="bar"><button class="btn" data-act="newRoute">${esc(t("newRoute"))}</button></div></div>` : `
@@ -423,6 +426,42 @@
       </section>
     </div>`;
   }
+  /* ---------- Plan OpenStreetMap ---------- */
+  function osmBlock() {
+    const m = MALLS[S.mall];
+    return `<div class="osmbar" id="osmbar"></div>
+      <div id="osm" class="map osm" aria-label="${esc(t("modeOsm"))} · ${esc(m.name)}"></div>
+      <div class="osm-actions"><button class="btn sm" data-act="osmMe">${ic("target")} ${esc(t("osmMe"))}</button>
+        <a class="link" href="https://www.openstreetmap.org/?mlat=${m.lat}&amp;mlon=${m.lon}#map=19/${m.lat}/${m.lon}" target="_blank" rel="noopener">${esc(t("osmOpen"))} ↗</a>
+        <a class="link" href="https://indoorequal.org/#map=19/${m.lat}/${m.lon}" target="_blank" rel="noopener">${esc(t("osmIndoor"))} ↗</a></div>
+      <p class="note tiny" id="osminfo" role="status">${esc(t("osmLoading"))}</p>
+      <p class="note tiny">${esc(t("osmNote"))}</p>`;
+  }
+  function mountOsm() {
+    const el = $("#osm"); if (!el) return;
+    const m = MALLS[S.mall];
+    WM_OSM.mount(el, {
+      key: S.mall, lat: m.lat, lon: m.lon, norm: WM.norm, t,
+      stops: (PLAN ? PLAN.ordered : []).filter(s => s.type === "store").map(s => s.name),
+      prefLevel: curStep() ? curStep().f : 0,
+      onInfo: info => {
+        const bar = $("#osmbar"), inf = $("#osminfo"); if (!bar || !inf) return;
+        if (info.loading) { inf.textContent = t("osmLoading"); return; }
+        bar.innerHTML = info.levels.length ? `<span class="sub">${esc(t("osmLevels"))}</span>` + info.levels.map(l => `<button data-act="osmLevel" data-l="${l}" class="${l === info.level ? "on" : ""}" aria-pressed="${l === info.level}">${l}</button>`).join("") : "";
+        let msg = t("osmFound", { n: info.total });
+        if (info.indoorN < 5) msg += " " + t("osmNoIndoor");
+        if (info.missing.length) msg += " " + t("osmNoMatch", { s: info.missing.join(", ") });
+        if (info.orderShown) msg += " " + t("osmOrder");
+        inf.textContent = msg;
+      },
+      onError: () => {
+        WM_OSM.destroy();
+        const el2 = $("#osm"); if (el2) el2.innerHTML = `<div class="osm-fail">${ic("globe")}<p>${esc(t("osmFail"))}</p></div>`;
+        const inf = $("#osminfo"); if (inf) inf.textContent = "";
+      }
+    });
+  }
+
   const curStep = () => PLAN && PLAN.steps[Math.min(S.navStep, PLAN.steps.length - 1)];
   const curFloor = () => S.mapFloor ?? (curStep() ? curStep().f : mall().entry);
   const floorHasRoute = f => PLAN && PLAN.legs.some(L => (L.path || []).some(p => mall().graph.nodes[p.id].f === f));
@@ -577,6 +616,9 @@
       case "keep": { const st = S.stops.find(x => x.type === d.type && (x.name || x.kind) === d.k); if (st) st.pinned = true; compute(); render(); break; }
       case "startNav": S.navStart = Date.now(); S.navStep = 0; S.mapFloor = null; vbUser = false; go("nav"); announceStep(true); break;
       case "floor": S.mapFloor = +d.f; render(); break;
+      case "mapMode": S.mapMode = d.m; render(); break;
+      case "osmLevel": WM_OSM.setLevel(+d.l); document.querySelectorAll("#osmbar button").forEach(x => { const on = x.dataset.l === d.l; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on); }); break;
+      case "osmMe": WM_OSM.locate(() => { const inf = $("#osminfo"); if (inf) inf.textContent = t("locFail"); }); break;
       case "next": S.navStep++; S.mapFloor = null; focusStep(); render(); announceStep(true); break;
       case "prev": S.navStep = Math.max(0, S.navStep - 1); S.mapFloor = null; focusStep(); render(); announceStep(true); break;
       case "jump": S.navStep = +d.i; S.mapFloor = null; focusStep(); render(); announceStep(true); break;
