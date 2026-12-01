@@ -21,6 +21,7 @@ const WM = (() => {
   function buildMall(id) {
     const m = MALLS[id];
     const stores = m.stores.map((s, i) => ({ i, name: s[0], cat: s[1], f: s[2], zone: s[3], tags: s[4], spend: s[5] }));
+    stores.forEach(s => { s.known = m.floors.includes(s.f); });
     m.floors.forEach(f => {
       const onFloor = stores.filter(s => s.f === f).sort((a, b) => a.zone.localeCompare(b.zone, "fr") || a.name.localeCompare(b.name, "fr"));
       onFloor.forEach((s, k) => {
@@ -45,7 +46,7 @@ const WM = (() => {
       VX.forEach(x => VY.slice(1).forEach((y, k) => link(nid(f, x, VY[k]), nid(f, x, y), "walk", (y - VY[k]) * UNIT_M)));
       HX.slice(1).forEach((x, k) => link(nid(f, HX[k], 320), nid(f, x, 320), "walk", (x - HX[k]) * UNIT_M));
     });
-    stores.forEach(s => {
+    stores.filter(s => s.door).forEach(s => {
       const id = "S" + s.i;
       addNode(id, s.f, s.door.x, s.door.y, s.name);
       link(id, nid(s.f, s.slot.x, s.slot.y), "walk", 30 * UNIT_M);
@@ -107,10 +108,10 @@ const WM = (() => {
       if (w) mall.stores.filter(s => s.tags.includes(tag)).forEach(s => bump(s, 70, "tag:" + w));
     });
     Object.entries(CATS).forEach(([k, c]) => {
-      if (hit(c.fr) || hit(c.en) || hit(k)) { res.cats.push(k); mall.stores.filter(s => s.cat === k).forEach(s => bump(s, 60, "cat:" + k)); }
+      if (hit(c.fr) || hit(c.en) || hit(c.es) || hit(k)) { res.cats.push(k); mall.stores.filter(s => s.cat === k).forEach(s => bump(s, 60, "cat:" + k)); }
     });
     Object.entries(SERVICES).forEach(([k, sv]) => { if (sv.words.some(hit)) res.services.push(k); });
-    res.stores = [...scores.values()].sort((a, b) => b.score - a.score || b.s.f - a.s.f || a.s.name.localeCompare(b.s.name));
+    res.stores = [...scores.values()].sort((a, b) => b.score - a.score || (b.s.known - a.s.known) || a.s.name.localeCompare(b.s.name));
     return res;
   }
   function suggest(mall, q, lang) {
@@ -140,7 +141,7 @@ const WM = (() => {
 
   /* ---------- Parcours optimisé ---------- */
   function locationsFor(mall, stop) {
-    if (stop.type === "store") { const s = mall.stores.find(x => x.name === stop.name); return s ? ["S" + s.i] : []; }
+    if (stop.type === "store") { const s = mall.stores.find(x => x.name === stop.name); return s && s.door ? ["S" + s.i] : []; }
     return mall.services.filter(p => p.kind === stop.kind).map(p => nid(p.f, p.x, p.y));
   }
   function permutations(arr) {
@@ -200,8 +201,9 @@ const WM = (() => {
     const startId = placeNode(mall, opts.start);
     const endId = opts.end === "entry" ? placeNode(mall, { type: "entry" }) : opts.end === "parking" ? placeNode(mall, { type: "parking" }) : null;
     const D = {};
-    let stops = opts.stops.map((s, k) => ({ ...s, prio: k, locs: locationsFor(mall, s) })).filter(s => s.locs.length);
-    const removed = [];
+    let stops = opts.stops.map((s, k) => ({ ...s, prio: k, locs: locationsFor(mall, s) }));
+    const removed = stops.filter(s => !s.locs.length).map(s => ({ ...s, reason: "nolevel" }));
+    stops = stops.filter(s => s.locs.length);
     const visitOf = s => s.type === "store" ? opts.visit : SERVICES[s.kind].minutes;
     const spendOf = s => s.type === "store" ? Number(s.spend) || 0 : (SERVICES[s.kind].spend || 0);
     let result;
@@ -237,6 +239,7 @@ const WM = (() => {
   function turnDir(a, b, c) { const cr = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x); return Math.abs(cr) < 1e-6 ? 0 : cr > 0 ? 1 : -1; }
   function instructions(r, lang, startLabel) {
     const T = WM_I18N[lang], g = r.mall.graph.nodes, steps = [];
+    if (!g[r.startId]) return steps;
     const connName = id => { const c = CONNECTORS.find(x => x.id === id); return c ? c[lang] : ""; };
     const sname = st => st.type === "store" ? st.name : st.type === "end" ? (st.kind === "parking" ? SERVICES.parking[lang] : T.entry) : SERVICES[st.kind][lang];
     const fmt = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => o[k]);
