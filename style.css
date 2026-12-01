@@ -309,3 +309,48 @@ body.contrast .seg button[aria-pressed=true] { border: 2px solid var(--line); }
 .pill.sel select { min-width: 2.4em; }
 @media (max-width: 600px) { .mallc .tag { display: none; } .top { padding: 10px 12px; gap: 8px; } .pill { padding: 8px 10px; } }
 @media (max-width: 440px) { .brand small { display: none; } .brand img { width: 38px; height: 38px; } }
+
+/* accueil : grand logo, nom, slogan */
+.welcome { display: flex; flex-direction: column; align-items: center; text-align: center; background: var(--deep); color: #fff; border-radius: 32px; padding: clamp(28px, 5vw, 56px) clamp(18px, 4vw, 48px); gap: 6px; }
+body.contrast .welcome { border: 2px solid var(--line); color: var(--ink); }
+.biglogo { width: clamp(160px, 30vw, 240px); height: auto; aspect-ratio: 1; border-radius: 26%; background: #fff; box-shadow: 0 24px 60px rgba(0, 0, 0, .3); margin-bottom: 14px; animation: rise .6s ease both; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.96); } }
+.appname { font-size: clamp(2.4em, 7vw, 4em); color: #fff; margin: 0; }
+body.contrast .appname { color: var(--ink); }
+.slogan { font-family: Rubik, sans-serif; font-weight: 600; font-size: clamp(1.15em, 2.6vw, 1.5em); color: var(--accent-2); margin: 4px 0 0; }
+.func { color: #D8CFF5; max-width: 52ch; margin: 10px 0 0; font-size: 1.05em; }
+body.contrast .func { color: var(--body); }
+.welcome .hero-cta { justify-content: center; margin-top: 22px; }
+.welcome .hello { margin: 0; }
+.feats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.feat p b { display: block; font-family: Rubik, sans-serif; font-size: 1.05em; margin-bottom: 2px; color: var(--ink); }
+.feat p { font-weight: 600; color: var(--body); }
+@media (max-width: 900px) { .feats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .feats { grid-template-columns: minmax(0, 1fr); } }
+
+/* page localisation */
+.geo-page { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; }
+.geo-art svg { width: clamp(150px, 34vw, 200px); height: auto; }
+.geo-ping { transform-box: fill-box; transform-origin: center; animation: pulse 1.6s ease-out infinite; }
+.geo-page .lead { margin: 0 auto 8px; }
+.why-list { list-style: none; padding: 0; margin: 6px 0 10px; display: flex; flex-direction: column; gap: 10px; text-align: left; }
+.why-list li { display: flex; align-items: center; gap: 12px; font-weight: 700; }
+.why-list .ic { color: var(--accent); background: var(--soft); border-radius: 10px; padding: 6px; width: 36px; height: 36px; }
+.geo-cta { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 420px; margin-top: 8px; }
+.geo-page .note { width: 100%; }
+
+/* centres Westfield + magasins */
+.mallbox { background: var(--card); border: 2px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.mallbox.sel { border-color: var(--accent); }
+.mallbox .mallc { border: 0; border-radius: 0; width: 100%; }
+.mallbox details { border-top: 1px solid var(--line); }
+.mallbox summary { cursor: pointer; padding: 14px 18px; font-weight: 800; color: var(--accent); min-height: 48px; }
+.lvls { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 18px; padding: 0 18px 16px; }
+.lvl h3 { font-size: .95em; margin: 10px 0 6px; color: var(--ink); } .lvl h3 small { color: var(--body); font-weight: 600; }
+.lvl ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.lvl li { display: grid; grid-template-columns: 10px 1fr; column-gap: 8px; align-items: baseline; font-size: .9em; }
+.lvl li small { grid-column: 2; color: var(--body); font-size: .85em; }
+.mini { width: 10px; height: 10px; border-radius: 3px; background: var(--c); display: inline-block; }
+.malls { grid-template-columns: minmax(0, 1fr); }
+.stepper { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 600px) { .stepper { grid-template-columns: repeat(6, minmax(0, 1fr)); padding: 10px 8px; gap: 2px; } }

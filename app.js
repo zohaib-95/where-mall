@@ -12,6 +12,8 @@
   let S = { ...DEFAULT };
   try { S = { ...DEFAULT, ...JSON.parse(localStorage.getItem("whereMall2") || "{}") }; } catch (e) {}
   if (!WM_I18N[S.lang]) S.lang = "fr";
+  const WESTFIELD = ["forum", "quatre", "lpd"];
+  if (!WESTFIELD.includes(S.mall)) S.mall = "forum";
   if (!MALLS[S.mall]) S.mall = "forum";
   let PLAN = null, picking = false, lastSpoken = "";
   const save = () => { try { localStorage.setItem("whereMall2", JSON.stringify(S)); } catch (e) {} };
@@ -51,7 +53,7 @@
     document.documentElement.lang = S.lang;
   }
   function topbar() {
-    const idx = { account: 0, mall: 1, needs: 2, plan: 3, nav: 4 }[S.screen];
+    const idx = { geo: 0, mall: 1, account: 2, needs: 3, plan: 4, nav: 5 }[S.screen];
     const ini = (S.acc.first || "?").trim().charAt(0).toUpperCase() || "?";
     return `<header class="top">
       <button class="brand" data-act="home" aria-label="${t("home")}"><img src="logo.png" alt="" onerror="this.onerror=null;this.src='Where%20Mall.png'"><span><b>Where Mall</b><small>${S.screen === "home" ? esc(t("tagline")) : esc(mall().name)}</small></span></button>
@@ -61,11 +63,11 @@
         ${S.acc.first ? `<button class="avatar" data-act="goto" data-to="profile" aria-label="${esc(t("profileT"))}">${esc(ini)}</button>` : ""}
       </div>
     </header>
-    ${idx !== undefined ? `<nav class="stepper" aria-label="Étapes">${T().steps.map((s, i) => `<button data-act="goto" data-to="${["account", "mall", "needs", "plan", "nav"][i]}" class="${i < idx ? "done" : i === idx ? "cur" : ""}" ${i > idx && !(i >= 3 && PLAN && S.stops.length) && !(i <= 2 && S.acc.first) ? "disabled" : ""} ${i === idx ? 'aria-current="step"' : ""}><i>${i < idx ? ic("check") : i + 1}</i><span>${s}</span></button>`).join("")}</nav>` : ""}`;
+    ${idx !== undefined ? `<nav class="stepper" aria-label="Étapes">${T().steps.map((s, i) => `<button data-act="goto" data-to="${["geo", "mall", "account", "needs", "plan", "nav"][i]}" class="${i < idx ? "done" : i === idx ? "cur" : ""}" ${i > idx && !(i >= 4 && PLAN && S.stops.length) && !(i <= 3 && S.acc.first) ? "disabled" : ""} ${i === idx ? 'aria-current="step"' : ""}><i>${i < idx ? ic("check") : i + 1}</i><span>${s}</span></button>`).join("")}</nav>` : ""}`;
   }
   function render() {
     applyBody(); save();
-    const v = { home: vHome, account: vAccount, mall: vMall, needs: vNeeds, plan: vPlan, nav: vNav, profile: vProfile }[S.screen] || vHome;
+    const v = { home: vHome, geo: vGeo, account: vAccount, mall: vMall, needs: vNeeds, plan: vPlan, nav: vNav, profile: vProfile }[S.screen] || vHome;
     $("#app").innerHTML = topbar() + `<main class="screen s-${S.screen}">${v()}</main>`;
     if (S.screen === "nav") { mountMap(); announceStep(false); }
     if (S.screen === "needs") bindSearch();
@@ -74,17 +76,37 @@
 
   /* ---------- Étape 1 : accueil ---------- */
   function vHome() {
-    return `<section class="hero">
-      <div class="hero-txt">${S.acc.first ? `<p class="hello">${esc(t("hello", { n: S.acc.first }))}</p>` : ""}<h1>${esc(t("tagline"))}</h1><p>${esc(t("heroP"))}</p>
-        <div class="hero-cta"><button class="btn big" data-act="startFlow">${esc(t("start"))}</button>${S.stops.length ? `<button class="btn ghost big" data-act="resume">${esc(t("resume"))}</button>` : ""}</div></div>
-      <div class="hero-art" aria-hidden="true">${miniMap()}</div>
+    return `<section class="welcome">
+      <img class="biglogo" src="logo.png" alt="Logo Where Mall" onerror="this.onerror=null;this.src='Where%20Mall.png'">
+      ${S.acc.first ? `<p class="hello">${esc(t("hello", { n: S.acc.first }))}</p>` : ""}
+      <h1 class="appname">Where Mall</h1>
+      <p class="slogan">${esc(t("slogan"))}</p>
+      <p class="func">${esc(t("heroP"))}</p>
+      <div class="hero-cta"><button class="btn big" data-act="startFlow">${esc(t("start"))}</button>${S.stops.length ? `<button class="btn ghost big" data-act="resume">${esc(t("resume"))}</button>` : ""}</div>
     </section>
     <section class="feats">
-      <div class="feat">${ic("search")}<p>${esc(t("f1"))}</p></div>
-      <div class="feat">${ic("route")}<p>${esc(t("f2"))}</p></div>
-      <div class="feat">${ic("access")}<p>${esc(t("f3"))}</p></div>
+      <div class="feat">${ic("search")}<p><b>${esc(t("fT1"))}</b>${esc(t("f1"))}</p></div>
+      <div class="feat">${ic("route")}<p><b>${esc(t("fT2"))}</b>${esc(t("f2"))}</p></div>
+      <div class="feat">${ic("access")}<p><b>${esc(t("fT3"))}</b>${esc(t("f3"))}</p></div>
+      <div class="feat">${ic("clock")}<p><b>${esc(t("fT4"))}</b>${esc(t("f4"))}</p></div>
     </section>`;
   }
+
+  /* ---------- Page 2 : localisation ---------- */
+  function vGeo() {
+    const near = S.me ? WESTFIELD.map(id => ({ id, d: km(S.me, MALLS[id]) })).sort((a, b) => a.d - b.d)[0] : null;
+    return `<section class="geo-page">
+      <div class="geo-art" aria-hidden="true"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="92" fill="var(--soft)"/><circle cx="100" cy="100" r="62" fill="none" stroke="var(--accent)" stroke-width="2" stroke-dasharray="5 7" opacity=".6"/><path d="M100 156s-34-30-34-58a34 34 0 0 1 68 0c0 28-34 58-34 58z" fill="var(--accent)"/><circle cx="100" cy="96" r="13" fill="var(--paper)"/>${S.me ? `<circle class="geo-ping" cx="100" cy="96" r="11" fill="none" stroke="var(--accent)" stroke-width="3"/>` : ""}</svg></div>
+      <h1>${esc(t("geoT"))}</h1>
+      <p class="lead">${esc(t("geoD"))}</p>
+      <ul class="why-list"><li>${ic("pin")}${esc(t("geoW1"))}</li><li>${ic("route")}${esc(t("geoW2"))}</li><li>${ic("check")}${esc(t("geoW3"))}</li></ul>
+      ${near ? `<p class="note ok" role="status">${esc(t("locOk", { m: MALLS[near.id].name, d: near.d < 10 ? near.d.toFixed(1) : Math.round(near.d) }))}</p>` : locMsg ? `<p class="note ${locMsg === t("locFail") ? "warn" : ""}" role="status">${esc(locMsg)}</p>` : ""}
+      ${locMsg === t("locFail") ? `<div class="field city"><label for="city">${esc(t("cityPick"))}</label><select id="city" data-act="city"><option value="">—</option>${CITIES.map((c, i) => `<option value="${i}" ${S.cityI === i ? "selected" : ""}>${esc(c[0])}</option>`).join("")}</select></div>` : ""}
+      <div class="geo-cta">${S.me ? "" : `<button class="btn big" data-act="locate">${ic("target")} ${esc(t("geoBtn"))}</button>`}<button class="btn ${S.me ? "big" : "ghost big"}" data-act="goto" data-to="mall">${esc(S.me ? t("next") : t("geoSkip"))}</button></div>
+      <p class="note tiny">${esc(t("geoPriv"))}</p>
+    </section>`;
+  }
+
   function miniMap() {
     return `<svg viewBox="0 0 320 220"><rect x="6" y="6" width="308" height="208" rx="26" fill="#3A2A82"/>
       <path d="M40 110H280M90 40V180M230 40V180" stroke="#4B3A99" stroke-width="22" stroke-linecap="round"/>
@@ -100,6 +122,10 @@
     return `<div class="field"><span class="lbl">${esc(t("size"))}</span><div class="seg" role="group" aria-label="${esc(t("size"))}">${T().sizes.map((z, i) => `<button type="button" data-act="size" data-i="${i}" aria-pressed="${S.size === i}">${esc(z)}</button>`).join("")}</div></div>
       <div class="toggles">${["voice", "vibrate", "contrast"].map(k => `<label class="tog"><span>${esc(t(k))}</span><input type="checkbox" class="sw" data-act="disp" data-k="${k}" ${S[k] ? "checked" : ""}></label>`).join("")}</div>`;
   }
+  function needsBlock() {
+    return `<div class="opts"><label class="opt"><input type="checkbox" data-act="none" ${S.none ? "checked" : ""}><span><b>${esc(t("none"))}</b><small>${esc(t("noneD"))}</small></span></label>
+      ${["wheel", "blind", "deaf", "senior", "walk"].map(k => `<label class="opt"><input type="checkbox" data-act="need" data-k="${k}" ${S.needs.includes(k) ? "checked" : ""}><span><b>${esc(t(k))}</b><small>${esc(t(k + "D"))}</small></span></label>`).join("")}</div>`;
+  }
   function accFields() {
     return `<div class="field"><label for="first">${esc(t("first"))}</label><input id="first" autocomplete="given-name" value="${esc(S.acc.first)}" aria-describedby="eFirst" aria-invalid="${!!accErr.first}"><p class="err" id="eFirst" role="alert">${esc(accErr.first || "")}</p></div>
       <div class="field"><label for="email">${esc(t("email"))} <small>(${esc(t("emailOpt"))})</small></label><input id="email" type="email" autocomplete="email" value="${esc(S.acc.email)}" aria-describedby="eEmail" aria-invalid="${!!accErr.email}"><p class="err" id="eEmail" role="alert">${esc(accErr.email || "")}</p></div>
@@ -112,9 +138,9 @@
         <section class="panel"><h2>${ic("globe")} ${esc(t("langT"))}</h2><div class="langs" role="radiogroup" aria-label="${esc(t("langT"))}">${LANGS.map(([c, n]) => { const ok = !!WM_I18N[c]; return `<button type="button" role="radio" class="langb ${S.lang === c ? "on" : ""}" aria-checked="${S.lang === c}" ${ok ? `data-act="setLang" data-l="${c}"` : "disabled"}><b>${c.toUpperCase()}</b><span>${esc(n)}${ok ? "" : `<small>${esc(t("soon"))}</small>`}</span></button>`; }).join("")}</div></section>
         <section class="panel"><h2>${ic("pin")} ${esc(t("accT"))}</h2>${accFields()}<p class="note tiny">${esc(t("localNote"))}</p></section>
       </div>
-      <aside class="col-side"><section class="panel"><h2>${ic("access")} ${esc(t("prefsT"))}</h2>${prefsBlock()}</section></aside>
+      <aside class="col-side"><section class="panel"><h2>${ic("access")} ${esc(t("s4"))}</h2>${needsBlock()}<p class="sub">${esc(t("display"))}</p>${prefsBlock()}</section></aside>
     </form>
-    <div class="bar sticky"><button class="btn ghost" data-act="goto" data-to="home">${esc(t("back"))}</button><button class="btn" type="submit" form="accForm">${esc(t("next"))}</button></div>`;
+    <div class="bar sticky"><button class="btn ghost" data-act="goto" data-to="mall">${esc(t("back"))}</button><button class="btn" type="submit" form="accForm">${esc(t("next"))}</button></div>`;
   }
   function readAcc() { const f = $("#first"), e = $("#email"); if (f) S.acc.first = f.value.trim(); if (e) S.acc.email = e.value.trim(); }
   function validAcc() {
@@ -127,22 +153,28 @@
   /* ---------- Étape 2 : centre ---------- */
   let locMsg = "";
   const km = (a, m) => { const r = x => x * Math.PI / 180, dl = r(m.lat - a.lat), dn = r(m.lon - a.lon); const h = Math.sin(dl / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(m.lat)) * Math.sin(dn / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
+  function storesByLevel(id) {
+    const m = WM.getMall(id); const groups = {};
+    m.stores.forEach(s => { const k = s.known ? String(s.f) : "?"; (groups[k] = groups[k] || []).push(s); });
+    const keys = Object.keys(groups).sort((a, b) => a === "?" ? 1 : b === "?" ? -1 : b - a);
+    return keys.map(k => `<div class="lvl"><h3>${k === "?" ? esc(t("lvlNA")) : floorLabel(k)} <small>(${groups[k].length})</small></h3><ul>${groups[k].sort((a, b) => a.name.localeCompare(b.name, "fr")).map(s => `<li><span class="mini" style="--c:${CATS[s.cat].color}"></span><b>${esc(s.name)}</b><small>${esc(catLabel(s.cat))}${s.zone ? " · Zone " + esc(s.zone) : ""}</small></li>`).join("")}</ul></div>`).join("");
+  }
   function mallRows() {
     const q = WM.norm(S.mq);
-    const ids = Object.keys(MALLS).filter(id => !q || WM.norm(MALLS[id].name + " " + MALLS[id].city).includes(q));
+    const ids = WESTFIELD.filter(id => !q || WM.norm(MALLS[id].name + " " + MALLS[id].city + " " + MALLS[id].stores.map(s => s[0]).join(" ")).includes(q));
     ids.sort((a, b) => S.me ? km(S.me, MALLS[a]) - km(S.me, MALLS[b]) : (MALLS[b].stores.length > 0) - (MALLS[a].stores.length > 0));
     return ids.map(id => { const m = MALLS[id]; const d = S.me ? km(S.me, m) : null; const real = m.stores.length > 0;
-      return `<button class="mallc ${S.mall === id ? "sel" : ""}" data-act="pickMall" data-id="${id}" aria-pressed="${S.mall === id}">
-        <span class="mall-ic">${ic("pin")}</span><span class="mall-t"><b>${esc(m.name)}</b><small>${esc(m.city)}${" · " + (real ? t("nStores", { n: m.stores.length }) : t("soonShops"))}${d != null ? " · " + t("kmAway", { d: d < 10 ? d.toFixed(1) : Math.round(d) }) : ""}</small></span><span class="tag ${real ? "" : "muted"}">${esc(real ? t("real") : t("soonShops"))}</span><span class="tick">${S.mall === id ? ic("check") : ""}</span></button>`; }).join("") || `<p class="empty">${esc(t("noRes"))}</p>`;
+      return `<article class="mallbox ${S.mall === id ? "sel" : ""}"><button class="mallc ${S.mall === id ? "sel" : ""}" data-act="pickMall" data-id="${id}" aria-pressed="${S.mall === id}">
+        <span class="mall-ic">${ic("pin")}</span><span class="mall-t"><b>${esc(m.name)}</b><small>${esc(m.city)} · ${t("nStores", { n: m.stores.length })} · ${m.floors.length} ${esc(t("levels"))}${d != null ? " · " + t("kmAway", { d: d < 10 ? d.toFixed(1) : Math.round(d) }) : ""}</small></span><span class="tick">${S.mall === id ? ic("check") : ""}</span></button>
+        <details ${S.mall === id ? "open" : ""}><summary>${esc(t("allStores", { n: m.stores.length }))}</summary><div class="lvls">${storesByLevel(id)}</div></details></article>`; }).join("") || `<p class="empty">${esc(t("noRes"))}</p>`;
   }
   function vMall() {
     return `<h1>${esc(t("mallT"))}</h1><p class="lead">${esc(t("mallD"))}</p>
       <div class="mall-tools"><label class="sbar small mq">${ic("search")}<input id="mq" value="${esc(S.mq)}" placeholder="${esc(t("mallSearch"))}" aria-label="${esc(t("mallSearch"))}"></label>
       <button class="btn ghost" data-act="locate">${ic("target")} ${esc(t("near"))}</button></div>
       ${locMsg ? `<p class="note" role="status">${esc(locMsg)}</p>` : ""}
-      ${locMsg === t("locFail") || S.meSrc === "city" ? `<div class="field city"><label for="city">${esc(t("cityPick"))}</label><select id="city" data-act="city"><option value="">—</option>${CITIES.map((c, i) => `<option value="${i}" ${S.cityI === i ? "selected" : ""}>${esc(c[0])}</option>`).join("")}</select></div>` : ""}
       <div class="malls" id="mrows">${mallRows()}</div>
-      <div class="bar sticky"><button class="btn ghost" data-act="goto" data-to="account">${esc(t("back"))}</button><button class="btn" data-act="goto" data-to="needs">${esc(t("next"))}</button></div>`;
+      <div class="bar sticky"><button class="btn ghost" data-act="goto" data-to="geo">${esc(t("back"))}</button><button class="btn" data-act="goto" data-to="account">${esc(t("next"))}</button></div>`;
   }
   function setMall(id) { if (S.mall !== id) { S.mall = id; S.stops = []; S.start = { type: "entry" }; S.items = {}; S.exp = []; S.mapFloor = null; PLAN = null; } }
   function locate() {
@@ -152,7 +184,7 @@
       if (!navigator.geolocation) return fail();
       navigator.geolocation.getCurrentPosition(p => {
         S.me = { lat: p.coords.latitude, lon: p.coords.longitude }; S.meSrc = "gps";
-        const best = Object.keys(MALLS).sort((a, b) => km(S.me, MALLS[a]) - km(S.me, MALLS[b]))[0];
+        const best = WESTFIELD.slice().sort((a, b) => km(S.me, MALLS[a]) - km(S.me, MALLS[b]))[0];
         setMall(best); locMsg = t("locOk", { m: MALLS[best].name, d: km(S.me, MALLS[best]).toFixed(1) }); render();
       }, fail, { timeout: 8000, maximumAge: 600000 });
     } catch (e) { fail(); }
@@ -215,7 +247,7 @@
       </section>` : ""}
     </aside>
     </div>
-    <div class="bar sticky"><button class="btn ghost" data-act="goto" data-to="mall">${esc(t("back"))}</button><button class="btn" data-act="generate" ${S.stops.length && hasPlan() ? "" : "disabled"}>${ic("route")} ${esc(t("generate"))}</button></div>
+    <div class="bar sticky"><button class="btn ghost" data-act="goto" data-to="account">${esc(t("back"))}</button><button class="btn" data-act="generate" ${S.stops.length && hasPlan() ? "" : "disabled"}>${ic("route")} ${esc(t("generate"))}</button></div>
     ${S.stops.length ? "" : `<p class="note center">${esc(t("needOne"))}</p>`}`;
   }
   function startOptions() {
@@ -509,9 +541,9 @@
     const a = b.dataset.act, d = b.dataset;
     switch (a) {
       case "home": go("home"); break;
-      case "startFlow": go(S.acc.first ? "mall" : "account"); break;
+      case "startFlow": go("geo"); break;
       case "resume": go(PLAN || S.stops.length ? "needs" : "mall"); break;
-      case "goto": if (S.screen === "account" && d.to !== "home") { if (!validAcc()) { render(); $(accErr.first ? "#first" : "#email")?.focus(); return; } }
+      case "goto": if (S.screen === "account" && !["home", "geo", "mall"].includes(d.to)) { if (!validAcc()) { render(); $(accErr.first ? "#first" : "#email")?.focus(); return; } }
         if (S.screen === "profile") readAcc();
         if (d.to === "plan" || d.to === "nav") { if (!S.stops.length || !hasPlan()) return; compute(); }
         if (d.to === "nav" && !S.navStart) S.navStart = Date.now();
@@ -556,12 +588,13 @@
   });
   document.addEventListener("change", e => {
     const el = e.target, a = el.dataset.act, d = el.dataset; if (!a) return;
+    if (a === "none" || a === "need") readAcc();
     if (a === "none") { S.none = el.checked; if (el.checked) S.needs = []; else if (!S.needs.length) S.none = true; PLAN = null; render(); }
     if (a === "need") { S.needs = el.checked ? [...new Set([...S.needs, d.k])] : S.needs.filter(x => x !== d.k); S.none = !S.needs.length; if (d.k === "blind" && el.checked) S.voice = true; if (d.k === "deaf" && el.checked) S.large = true; PLAN = null; render(); }
     if (a === "disp") { S[d.k] = el.checked; readAcc(); render(); }
     if (a === "langSel") { S.lang = el.value; readAcc(); if (PLAN) compute(); render(); }
     if (a === "age") { S.acc.age = +el.value; save(); }
-    if (a === "city" && el.value !== "") { const c = CITIES[+el.value]; S.cityI = +el.value; S.me = { lat: c[1], lon: c[2] }; S.meSrc = "city"; const best = Object.keys(MALLS).sort((x, y) => km(S.me, MALLS[x]) - km(S.me, MALLS[y]))[0]; setMall(best); locMsg = t("locOk", { m: MALLS[best].name, d: km(S.me, MALLS[best]).toFixed(1) }); render(); }
+    if (a === "city" && el.value !== "") { const c = CITIES[+el.value]; S.cityI = +el.value; S.me = { lat: c[1], lon: c[2] }; S.meSrc = "city"; const best = WESTFIELD.slice().sort((x, y) => km(S.me, MALLS[x]) - km(S.me, MALLS[y]))[0]; setMall(best); locMsg = t("locOk", { m: MALLS[best].name, d: km(S.me, MALLS[best]).toFixed(1) }); render(); }
     if (a === "item") { const n = d.s, i = +d.i; const arr = new Set(S.items[n] || []); el.checked ? arr.add(i) : arr.delete(i); S.items[n] = [...arr];
       const st = S.stops.find(x => x.type === "store" && x.name === n); if (st) st.spend = S.items[n].length ? Math.round(S.items[n].reduce((a, k) => a + PRODUCT_CATALOG[n][k][1], 0) * 100) / 100 : storeSpend(n);
       compute(); render(); }
@@ -572,11 +605,12 @@
   });
   document.addEventListener("submit", e => {
     e.preventDefault();
-    if (e.target.id === "accForm") { if (validAcc()) go("mall"); else { render(); $(accErr.first ? "#first" : "#email")?.focus(); } }
+    if (e.target.id === "accForm") { if (validAcc()) go("needs"); else { render(); $(accErr.first ? "#first" : "#email")?.focus(); } }
     if (e.target.id === "profForm") { if (validAcc()) { profMsg = t("saved"); render(); setTimeout(() => { profMsg = ""; }, 2500); } else render(); }
     if (e.target.id === "expForm") { const a = parseFloat($("#ea").value); if (a > 0) { S.exp.push({ s: $("#es").value, a }); render(); } }
   });
   document.addEventListener("input", e => { const el = e.target;
+    if ((el.id === "first" || el.id === "email") && accErr[el.id]) { accErr[el.id] = ""; const er = $(el.id === "first" ? "#eFirst" : "#eEmail"); if (er) er.textContent = ""; el.setAttribute("aria-invalid", "false"); }
     if (el.id === "mq") { S.mq = el.value; const r = $("#mrows"); if (r) r.innerHTML = mallRows(); save(); return; } if (el.dataset.act === "num" && el.dataset.k === "time") { const o = $("#timeV"); if (o) o.textContent = el.value + " " + t("min"); } });
   document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
 
