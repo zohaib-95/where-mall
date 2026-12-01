@@ -24,11 +24,14 @@ const WM = (() => {
     stores.forEach(s => { s.known = m.floors.includes(s.f); });
     m.floors.forEach(f => {
       const onFloor = stores.filter(s => s.f === f).sort((a, b) => a.zone.localeCompare(b.zone, "fr") || a.name.localeCompare(b.name, "fr"));
+      const n = onFloor.length, order = [];
+      /* répartit les enseignes sur tout l'étage (au lieu de les tasser dans les premiers emplacements) */
+      onFloor.forEach((s, k) => { let idx = n >= SLOTS.length ? k : Math.floor(k * SLOTS.length / n); while (order.includes(idx)) idx = (idx + 1) % SLOTS.length; order.push(idx); });
       onFloor.forEach((s, k) => {
-        const slot = SLOTS[k % SLOTS.length];
+        const slot = SLOTS[order[k]];
         s.slot = slot;
         s.door = { x: slot.side === "L" ? slot.x - 30 : slot.x + 30, y: slot.y };
-        s.rect = { x: slot.side === "L" ? slot.x - 140 : slot.x + 30, y: slot.y - 38, w: 110, h: 76 };
+        s.rect = { x: slot.side === "L" ? slot.x - 150 : slot.x + 30, y: slot.y - 45, w: 120, h: 90 };
       });
     });
     const services = servicePoints(m);
@@ -237,10 +240,28 @@ const WM = (() => {
 
   /* ---------- Consignes pas à pas ---------- */
   function turnDir(a, b, c) { const cr = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x); return Math.abs(cr) < 1e-6 ? 0 : cr > 0 ? 1 : -1; }
+  function landmarks(mall) {
+    if (mall._lm) return mall._lm;
+    const lm = {};
+    mall.stores.filter(s => s.slot).forEach(s => { const k = nid(s.f, s.slot.x, s.slot.y); (lm[k] = lm[k] || []).push(s.name); });
+    return (mall._lm = lm);
+  }
   function instructions(r, lang, startLabel) {
     const T = WM_I18N[lang], g = r.mall.graph.nodes, steps = [];
+    const LM = landmarks(r.mall);
+    const list = a => a.length <= 1 ? (a[0] || "") : a.slice(0, -1).join(", ") + " " + T.and + " " + a[a.length - 1];
+    const cap = x => x.charAt(0).toUpperCase() + x.slice(1);
+    const passed = (from, to, ...skip) => { const out = []; const lo = Math.min(from.y, to.y), hi = Math.max(from.y, to.y), lx = Math.min(from.x, to.x), hx = Math.max(from.x, to.x);
+      Object.entries(LM).forEach(([k, names]) => { const [f, x, y] = k.split(":").map(Number); if (f !== from.f) return; if (x >= lx && x <= hx && y >= lo && y <= hi && !(x === from.x && y === from.y)) names.forEach(n => { if (!skip.includes(n) && !out.includes(n)) out.push(n); }); });
+      if (from.y === to.y) out.sort(); return out.slice(0, 3); };
+    const walkText = (dir, m, at, pass, skip) => {
+      const atName = at && (LM[at.id] || []).find(n => n !== skip);
+      let head = dir === 0 ? fmt(T.wStraight, { m }) : (atName ? fmt(T.wAt, { s: atName }) + (dir < 0 ? T.wLeft : T.wRight) : cap(dir < 0 ? T.wLeft : T.wRight)) + (dir === 0 ? "" : fmt(T.wThen, { m }));
+      if (dir === 0) head = cap(head);
+      return head + (pass.length ? fmt(T.wPass, { s: list(pass) }) : "") + ".";
+    };
     if (!g[r.startId]) return steps;
-    const connName = id => { const c = CONNECTORS.find(x => x.id === id); return c ? c[lang] : ""; };
+    const connName = id => { const c = CONNECTORS.find(x => x.id === id); return c ? (c[lang + "Art"] || c[lang]) : ""; };
     const sname = st => st.type === "store" ? st.name : st.type === "end" ? (st.kind === "parking" ? SERVICES.parking[lang] : T.entry) : SERVICES[st.kind][lang];
     const fmt = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => o[k]);
     const s0 = g[r.startId];
@@ -248,6 +269,7 @@ const WM = (() => {
     r.legs.forEach((L, li) => {
       if (!L.path) return;
       const pts = L.path.map(p => ({ ...g[p.id], via: p.via }));
+      const prevName = li > 0 ? r.legs[li - 1].stop.name : null;
       let i = 1;
       let heading = null;
       if (pts.length > 1 && String(pts[0].id).startsWith("S")) { heading = [pts[0], pts[1]]; i = 2; }
@@ -266,14 +288,15 @@ const WM = (() => {
           if (j > i) {
             const mm = m - pts[j].via.meters;
             const dir = heading ? turnDir(heading[0], heading[1], pts[i]) : 0;
-            steps.push({ text: fmt(dir === 0 ? T.iStraight : dir < 0 ? T.iLeft : T.iRight, { m: Math.round(mm) }), f: pts[j - 1].f, at: { x: pts[j - 1].x, y: pts[j - 1].y }, meters: mm, leg: li });
+            steps.push({ text: walkText(dir, Math.round(mm), pts[i - 1], passed(pts[i - 1], pts[j - 1], L.stop.name, prevName), prevName), f: pts[j - 1].f, at: { x: pts[j - 1].x, y: pts[j - 1].y }, meters: mm, leg: li });
           }
           const a = pts[Math.max(0, j - 2)], b = pts[j - 1], c = pts[j];
           const side = turnDir(a, b, c);
-          steps.push({ text: fmt(side < 0 ? T.iArriveL : side > 0 ? T.iArriveR : T.iArrive, { p: sname(L.stop) }), f: c.f, at: { x: c.x, y: c.y }, meters: pts[j].via.meters, leg: li, arrive: true });
+          const nb = (LM[b.id] || []).find(n => n !== L.stop.name);
+          steps.push({ text: fmt(side < 0 ? T.iArriveL : side > 0 ? T.iArriveR : T.iArrive, { p: sname(L.stop) }).replace(/\.$/, "") + (nb ? fmt(T.iNextTo, { n: nb }) : "") + ".", f: c.f, at: { x: c.x, y: c.y }, meters: pts[j].via.meters, leg: li, arrive: true });
         } else {
           const dir = heading ? turnDir(heading[0], heading[1], pts[j]) : 0;
-          steps.push({ text: fmt(dir === 0 ? T.iStraight : dir < 0 ? T.iLeft : T.iRight, { m: Math.round(m) }), f: pts[j].f, at: { x: pts[j].x, y: pts[j].y }, meters: m, leg: li });
+          steps.push({ text: walkText(dir, Math.round(m), pts[i - 1], passed(pts[i - 1], pts[j], L.stop.name, prevName), prevName), f: pts[j].f, at: { x: pts[j].x, y: pts[j].y }, meters: m, leg: li });
         }
         heading = [pts[j - 1], pts[j]]; i = j + 1;
       }

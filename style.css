@@ -214,7 +214,8 @@ details.panel summary { font-weight: 800; cursor: pointer; min-height: 32px; }
 .map text { font-family: "Nunito Sans", system-ui, sans-serif; }
 .floorbg { fill: var(--map-floor); stroke: var(--shop-line); stroke-width: 2; }
 .flabel { font-family: Rubik, sans-serif !important; font-weight: 700; font-size: 22px; fill: var(--body); }
-.corr line { stroke: var(--map-corr); stroke-width: 46; stroke-linecap: round; }
+.corr line { stroke: var(--map-corr); stroke-width: 46; stroke-linecap: butt; }
+.corr-edge line { stroke: var(--shop-line); stroke-width: 1; stroke-dasharray: 6 8; opacity: .7; }
 .shop rect:first-child { fill: var(--shop); stroke: var(--shop-line); stroke-width: 2; transition: fill .15s; }
 .shop { cursor: pointer; } .shop:hover rect:first-child, .shop:focus rect:first-child { fill: var(--soft); }
 .shop:focus { outline: none; } .shop:focus rect:first-child { stroke: var(--accent); stroke-width: 4; }
@@ -354,3 +355,42 @@ body.contrast .func { color: var(--body); }
 .malls { grid-template-columns: minmax(0, 1fr); }
 .stepper { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 @media (max-width: 600px) { .stepper { grid-template-columns: repeat(6, minmax(0, 1fr)); padding: 10px 8px; gap: 2px; } }
+
+/* carte plus réaliste */
+.shop .body { fill: var(--shop); stroke: var(--shop-line); stroke-width: 1.5; }
+.shop:hover .body, .shop:focus .body { fill: var(--soft); }
+.shop:focus .body { stroke: var(--accent); stroke-width: 4; }
+.shop.stop .body { fill: var(--soft); stroke: var(--accent); stroke-width: 3; }
+.shop .nm { font-size: 13.5px; font-weight: 800; fill: var(--ink); }
+.shop .ct { font-size: 10.5px; font-weight: 800; }
+.unit rect { fill: transparent; stroke: var(--shop-line); stroke-width: 1.2; stroke-dasharray: 4 4; }
+.unit text { font-size: 11px; fill: var(--body); opacity: .55; font-weight: 700; }
+.zlabel { font-family: Rubik, sans-serif !important; font-size: 15px; font-weight: 700; fill: var(--accent); letter-spacing: .02em; }
+.flabel { font-size: 18px !important; }
+.entry rect { fill: var(--deep); } .entry text { font-size: 13px; font-weight: 800; fill: var(--deep); }
+body.contrast .entry rect { fill: var(--ink); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: .8em; font-weight: 700; color: var(--body); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 14px; height: 14px; border-radius: 50%; display: inline-block; }
+.lg-you { background: var(--accent); box-shadow: 0 0 0 3px var(--mid); }
+.lg-stop { background: var(--soft); border: 2px solid var(--accent); border-radius: 4px !important; }
+.lg-rt { width: 22px !important; height: 5px !important; border-radius: 3px !important; background: var(--accent); }
+.lg-c { background: var(--deep); color: #fff; border-radius: 6px; padding: 0 6px; font-size: .9em; }
+.lg-p { border: 2px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 0 6px; font-size: .85em; }
+body.contrast .lg-c { background: #000; color: var(--ink); border: 1px solid var(--line); }
+
+/* onglets */
+.tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; padding: 6px max(12px, 2vw); background: var(--paper); border-bottom: 1px solid var(--line); position: sticky; top: 66px; z-index: 19; }
+.tabs button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: none; border: 0; border-bottom: 3px solid transparent; padding: 8px 4px 6px; font-weight: 800; font-size: .82em; color: var(--body); min-height: 56px; }
+.tabs button .ic { width: 22px; height: 22px; }
+.tabs button.done { color: var(--ink); }
+.tabs button.cur { color: var(--accent); border-bottom-color: var(--accent); }
+.tabs button:disabled { opacity: .4; cursor: not-allowed; }
+@media (min-width: 761px) { .tabs button { flex-direction: row; gap: 8px; font-size: .9em; } }
+@media (max-width: 760px) {
+  .tabs { position: fixed; top: auto; bottom: 0; left: 0; right: 0; border-top: 1px solid var(--line); border-bottom: 0; padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); box-shadow: 0 -6px 20px rgba(43, 29, 99, .08); z-index: 40; }
+  .tabs button { border-bottom: 0; border-top: 3px solid transparent; font-size: .68em; min-height: 58px; }
+  .tabs button.cur { border-top-color: var(--accent); }
+  .screen { padding-bottom: 100px; }
+  .bar.sticky { bottom: 66px; }
+}

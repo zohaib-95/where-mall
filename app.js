@@ -27,7 +27,7 @@
 
   /* ---------- Icônes ---------- */
   const IC = {
-    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', pin: '<path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', map: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>', pin: '<path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
     route: '<circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h8a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h8"/>', access: '<circle cx="12" cy="4.5" r="1.6"/><path d="M5 8.5h14M12 8.5v6M8.5 21l3.5-7 3.5 7"/>',
     plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', target: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
     back: '<path d="M15 5l-7 7 7 7"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', check: '<path d="m5 12 5 5 9-10"/>', up: '<path d="m6 15 6-6 6 6"/>',
@@ -35,6 +35,7 @@
     clock: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>', euro: '<path d="M17 6.5A6 6 0 1 0 17 17.5M5 10h8M5 14h8"/>', bag: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8a3 3 0 0 1 6 0"/>',
     walk: '<circle cx="13" cy="4" r="1.6"/><path d="M10 21l2-6 3 3v3M9 12l2-4 4 2 2 3M11 8l-3 3"/>', globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 2.5 14.5 0 17M12 3.5c-2.5 2.5-2.5 14.5 0 17"/>'
   };
+  const TABS = ["geo", "account", "mall", "needs", "plan", "nav"], TAB_IC = ["target", "user", "pin", "search", "route", "map"];
   const ic = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
 
   /* ---------- Synthèse vocale / vibrations ---------- */
@@ -53,7 +54,7 @@
     document.documentElement.lang = S.lang;
   }
   function topbar() {
-    const idx = { geo: 0, mall: 1, account: 2, needs: 3, plan: 4, nav: 5 }[S.screen];
+    const idx = { geo: 0, account: 1, mall: 2, needs: 3, plan: 4, nav: 5 }[S.screen];
     const ini = (S.acc.first || "?").trim().charAt(0).toUpperCase() || "?";
     return `<header class="top">
       <button class="brand" data-act="home" aria-label="${t("home")}"><img src="logo.png" alt="" onerror="this.onerror=null;this.src='Where%20Mall.png'"><span><b>Where Mall</b><small>${S.screen === "home" ? esc(t("tagline")) : esc(mall().name)}</small></span></button>
@@ -63,7 +64,7 @@
         ${S.acc.first ? `<button class="avatar" data-act="goto" data-to="profile" aria-label="${esc(t("profileT"))}">${esc(ini)}</button>` : ""}
       </div>
     </header>
-    ${idx !== undefined ? `<nav class="stepper" aria-label="Étapes">${T().steps.map((s, i) => `<button data-act="goto" data-to="${["geo", "mall", "account", "needs", "plan", "nav"][i]}" class="${i < idx ? "done" : i === idx ? "cur" : ""}" ${i > idx && !(i >= 4 && PLAN && S.stops.length) && !(i <= 3 && S.acc.first) ? "disabled" : ""} ${i === idx ? 'aria-current="step"' : ""}><i>${i < idx ? ic("check") : i + 1}</i><span>${s}</span></button>`).join("")}</nav>` : ""}`;
+    ${idx !== undefined ? `<nav class="tabs" aria-label="${esc(T().steps.join(", "))}">${T().steps.map((s, i) => { const to = TABS[i]; const ok = i <= idx || (i <= 3 && S.acc.first) || (i >= 4 && PLAN && S.stops.length && hasPlan()); return `<button data-act="goto" data-to="${to}" class="${i === idx ? "cur" : i < idx ? "done" : ""}" ${ok ? "" : "disabled"} ${i === idx ? 'aria-current="page"' : ""}>${ic(TAB_IC[i])}<span>${esc(s)}</span></button>`; }).join("")}</nav>` : ""}`;
   }
   function render() {
     applyBody(); save();
@@ -102,7 +103,7 @@
       <ul class="why-list"><li>${ic("pin")}${esc(t("geoW1"))}</li><li>${ic("route")}${esc(t("geoW2"))}</li><li>${ic("check")}${esc(t("geoW3"))}</li></ul>
       ${near ? `<p class="note ok" role="status">${esc(t("locOk", { m: MALLS[near.id].name, d: near.d < 10 ? near.d.toFixed(1) : Math.round(near.d) }))}</p>` : locMsg ? `<p class="note ${locMsg === t("locFail") ? "warn" : ""}" role="status">${esc(locMsg)}</p>` : ""}
       ${locMsg === t("locFail") ? `<div class="field city"><label for="city">${esc(t("cityPick"))}</label><select id="city" data-act="city"><option value="">—</option>${CITIES.map((c, i) => `<option value="${i}" ${S.cityI === i ? "selected" : ""}>${esc(c[0])}</option>`).join("")}</select></div>` : ""}
-      <div class="geo-cta">${S.me ? "" : `<button class="btn big" data-act="locate">${ic("target")} ${esc(t("geoBtn"))}</button>`}<button class="btn ${S.me ? "big" : "ghost big"}" data-act="goto" data-to="mall">${esc(S.me ? t("next") : t("geoSkip"))}</button></div>
+      <div class="geo-cta">${S.me ? "" : `<button class="btn big" data-act="locate">${ic("target")} ${esc(t("geoBtn"))}</button>`}<button class="btn ${S.me ? "big" : "ghost big"}" data-act="goto" data-to="account">${esc(S.me ? t("next") : t("geoSkip"))}</button></div>
       <p class="note tiny">${esc(t("geoPriv"))}</p>
     </section>`;
   }
@@ -140,7 +141,7 @@
       </div>
       <aside class="col-side"><section class="panel"><h2>${ic("access")} ${esc(t("s4"))}</h2>${needsBlock()}<p class="sub">${esc(t("display"))}</p>${prefsBlock()}</section></aside>
     </form>
-    <div class="bar sticky"><button class="btn ghost" data-act="goto" data-to="mall">${esc(t("back"))}</button><button class="btn" type="submit" form="accForm">${esc(t("next"))}</button></div>`;
+    <div class="bar sticky"><button class="btn ghost" data-act="goto" data-to="geo">${esc(t("back"))}</button><button class="btn" type="submit" form="accForm">${esc(t("next"))}</button></div>`;
   }
   function readAcc() { const f = $("#first"), e = $("#email"); if (f) S.acc.first = f.value.trim(); if (e) S.acc.email = e.value.trim(); }
   function validAcc() {
@@ -174,7 +175,7 @@
       <button class="btn ghost" data-act="locate">${ic("target")} ${esc(t("near"))}</button></div>
       ${locMsg ? `<p class="note" role="status">${esc(locMsg)}</p>` : ""}
       <div class="malls" id="mrows">${mallRows()}</div>
-      <div class="bar sticky"><button class="btn ghost" data-act="goto" data-to="geo">${esc(t("back"))}</button><button class="btn" data-act="goto" data-to="account">${esc(t("next"))}</button></div>`;
+      <div class="bar sticky"><button class="btn ghost" data-act="goto" data-to="account">${esc(t("back"))}</button><button class="btn" data-act="goto" data-to="needs">${esc(t("next"))}</button></div>`;
   }
   function setMall(id) { if (S.mall !== id) { S.mall = id; S.stops = []; S.start = { type: "entry" }; S.items = {}; S.exp = []; S.mapFloor = null; PLAN = null; } }
   function locate() {
@@ -247,7 +248,7 @@
       </section>` : ""}
     </aside>
     </div>
-    <div class="bar sticky"><button class="btn ghost" data-act="goto" data-to="account">${esc(t("back"))}</button><button class="btn" data-act="generate" ${S.stops.length && hasPlan() ? "" : "disabled"}>${ic("route")} ${esc(t("generate"))}</button></div>
+    <div class="bar sticky"><button class="btn ghost" data-act="goto" data-to="mall">${esc(t("back"))}</button><button class="btn" data-act="generate" ${S.stops.length && hasPlan() ? "" : "disabled"}>${ic("route")} ${esc(t("generate"))}</button></div>
     ${S.stops.length ? "" : `<p class="note center">${esc(t("needOne"))}</p>`}`;
   }
   function startOptions() {
@@ -395,6 +396,7 @@
         <div class="map-ctl"><button class="icb" data-act="zin" aria-label="${esc(t("zoomIn"))}">${ic("plus")}</button><button class="icb" data-act="zout" aria-label="${esc(t("zoomOut"))}">${ic("minus")}</button><button class="icb" data-act="zreset" aria-label="${esc(t("reset"))}">${ic("target")}</button></div>
         <div id="cont" class="cont"></div>
         ${picking ? `<div class="pickbar" role="status">${esc(t("tapMap"))} <button class="btn sm ghost" data-act="pickCancel">${esc(t("cancel"))}</button></div>` : ""}
+        <div class="legend" aria-label="${esc(t("legend"))}"><span><i class="lg-you"></i>${esc(t("lgYou"))}</span><span><i class="lg-stop"></i>${esc(t("lgStop"))}</span><span><i class="lg-rt"></i>${esc(t("lgRoute"))}</span><span><b class="lg-c">A</b>${esc(t("lgLift"))}</span><span><b class="lg-c">E</b>${esc(t("lgEsc"))}</span><span><b class="lg-c">≡</b>${esc(t("lgStairs"))}</span><span><b class="lg-p">WC</b>${esc(SERVICES.wc[S.lang])}</span></div>
         <p class="note tiny">${esc(t("demoMap"))} ${esc(t("noGps"))}</p>
       </section>
       <section class="navpanel">
@@ -464,19 +466,25 @@
   }
   const clampVB = v => ({ ...v, x: Math.max(Math.min(0, (MAP_W - v.w) / 2) - v.w * 0.25, Math.min(Math.max(MAP_W - v.w, (MAP_W - v.w) / 2) + v.w * 0.25, v.x)), y: Math.max(Math.min(0, (MAP_H - v.h) / 2) - v.h * 0.25, Math.min(Math.max(MAP_H - v.h, (MAP_H - v.h) / 2) + v.h * 0.25, v.y)) });
   function setVB() { const s = $("#map svg"); if (s) s.setAttribute("viewBox", `${VB.x} ${VB.y} ${VB.w} ${VB.h}`); }
-  function wrapName(n) { const w = n.split(" "); const lines = [""]; w.forEach(x => { if ((lines[lines.length - 1] + " " + x).trim().length > 13 && lines[lines.length - 1]) lines.push(x); else lines[lines.length - 1] = (lines[lines.length - 1] + " " + x).trim(); }); return lines.slice(0, 2).map((l, i, a) => i === 1 && lines.length > 2 ? l.slice(0, 11) + "…" : l); }
+  function wrapName(n) { const w = n.split(" "); const lines = [""]; w.forEach(x => { if ((lines[lines.length - 1] + " " + x).trim().length > 14 && lines[lines.length - 1]) lines.push(x); else lines[lines.length - 1] = (lines[lines.length - 1] + " " + x).trim(); }); return lines.length > 3 ? lines.slice(0, 2).concat([lines.slice(2).join(" ")]) : lines; }
   function drawMap() {
     const el = $("#map"); if (!el) return;
     const m = mall(), f = curFloor(), g = m.graph.nodes, st = curStep();
     const stopIdx = {}; (PLAN ? PLAN.ordered : []).forEach((s, k) => { if (s.type === "store") stopIdx[s.name] = k + 1; });
-    const corridors = `<g class="corr">${VX.map(x => `<line x1="${x}" y1="${VY[0]}" x2="${x}" y2="${VY[VY.length - 1]}"/>`).join("")}<line x1="${HX[0]}" y1="320" x2="${HX[HX.length - 1]}" y2="320"/></g>`;
-    const shops = m.stores.filter(s => s.f === f).map(s => { const r = s.rect, n = stopIdx[s.name], lines = wrapName(s.name);
-      return `<g class="shop ${n ? "stop" : ""}" data-store="${s.i}" tabindex="0" role="button" aria-label="${esc(s.name)}, ${esc(catLabel(s.cat))}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="12" style="--c:${CATS[s.cat].color}"/><rect class="cat" x="${r.x + 10}" y="${r.y + 10}" width="22" height="5" rx="2.5" style="fill:${CATS[s.cat].color}"/>
-      ${lines.map((l, k) => `<text x="${r.x + 10}" y="${r.y + 36 + k * 16}">${esc(l)}</text>`).join("")}${n ? `<circle class="badge" cx="${r.x + r.w - 14}" cy="${r.y + 14}" r="13"/><text class="badge-t" x="${r.x + r.w - 14}" y="${r.y + 19}" text-anchor="middle">${n}</text>` : ""}</g>`; }).join("");
-    const svcs = m.services.filter(p => p.f === f).map(p => `<g class="poi"><circle cx="${p.x}" cy="${p.y - 34}" r="15"/><text x="${p.x}" y="${p.y - 29}" text-anchor="middle">${esc(SERVICES[p.kind].glyph)}</text></g>`).join("");
-    const conns = CONNECTORS.map(c => { const yy = c.kind === "stairs" ? c.y - 36 : c.y + 34; const glyph = c.kind === "lift" ? c.id.slice(-1) : c.kind === "escalator" ? "E" : "≡"; const blocked = PLAN && !PLAN.prof.allow[c.kind];
-      return `<g class="conn ${blocked ? "blocked" : ""}"><rect x="${c.x - 15}" y="${yy - 15}" width="30" height="30" rx="8"/><text x="${c.x}" y="${yy + 5}" text-anchor="middle">${glyph}</text></g>`; }).join("");
-    const entry = f === m.entry ? `<g class="entry"><circle cx="60" cy="320" r="10"/><text x="60" y="356" text-anchor="middle">${esc(t("entry"))}</text></g>` : "";
+    const corridors = `<g class="corr">${VX.map(x => `<line x1="${x}" y1="${VY[0] - 40}" x2="${x}" y2="${VY[VY.length - 1] + 40}"/>`).join("")}<line x1="${HX[0]}" y1="320" x2="${HX[HX.length - 1]}" y2="320"/></g>
+      <g class="corr-edge">${VX.map(x => `<line x1="${x}" y1="${VY[0] - 40}" x2="${x}" y2="${VY[VY.length - 1] + 40}"/>`).join("")}<line x1="${HX[0]}" y1="320" x2="${HX[HX.length - 1]}" y2="320"/></g>`;
+    const onFloor = m.stores.filter(s => s.f === f && s.rect);
+    const used = new Set(onFloor.map(s => s.slot.x + ":" + s.slot.y + ":" + s.slot.side));
+    const free = SLOTS.filter(sl => !used.has(sl.x + ":" + sl.y + ":" + sl.side)).map(sl => { const x = sl.side === "L" ? sl.x - 150 : sl.x + 30; return `<g class="unit"><rect x="${x}" y="${sl.y - 45}" width="120" height="90" rx="6"/><text x="${x + 60}" y="${sl.y + 5}" text-anchor="middle">${esc(t("lgFree"))}</text></g>`; }).join("");
+    const shops = onFloor.map(s => { const r = s.rect, n = stopIdx[s.name], lines = wrapName(s.name), cc = CATS[s.cat].color;
+      const doorX = s.slot.side === "L" ? r.x + r.w : r.x;
+      return `<g class="shop ${n ? "stop" : ""}" data-store="${s.i}" tabindex="0" role="button" aria-label="${esc(s.name)}, ${esc(catLabel(s.cat))}"><rect class="body" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="6"/><rect x="${r.x}" y="${r.y}" width="${r.w}" height="7" rx="3" style="fill:${cc}"/><rect class="door" x="${doorX - 3}" y="${s.slot.y - 16}" width="6" height="32" rx="3" style="fill:${cc}"/>
+      ${lines.map((l, k) => `<text class="nm" x="${r.x + r.w / 2}" y="${r.y + 30 + k * 16 + (3 - lines.length) * 8}" text-anchor="middle">${esc(l)}</text>`).join("")}<text class="ct" x="${r.x + r.w / 2}" y="${r.y + r.h - 10}" text-anchor="middle" style="fill:${cc}">${esc(catLabel(s.cat))}</text>${n ? `<circle class="badge" cx="${r.x + r.w - 14}" cy="${r.y + 20}" r="13"/><text class="badge-t" x="${r.x + r.w - 14}" y="${r.y + 25}" text-anchor="middle">${n}</text>` : ""}</g>`; }).join("");
+    const zones = VX.map(x => { const zs = onFloor.filter(s => s.slot.x === x).map(s => s.zone); if (!zs.length) return ""; const top = zs.sort((a, b) => zs.filter(z => z === b).length - zs.filter(z => z === a).length)[0]; return `<text class="zlabel" x="${x}" y="${MAP_H - 14}" text-anchor="middle">${esc(t("zone"))} ${esc(top)}</text>`; }).join("");
+    const svcs = m.services.filter(p => p.f === f).map(p => `<g class="poi"><circle cx="${p.x}" cy="${p.y - 34}" r="15"/><text x="${p.x}" y="${p.y - 29}" text-anchor="middle">${esc(SERVICES[p.kind].glyph)}</text><title>${esc(SERVICES[p.kind][S.lang])}</title></g>`).join("");
+    const conns = CONNECTORS.map(c => { const yy = c.kind === "stairs" ? c.y - 44 : c.y + 36; const glyph = c.kind === "lift" ? c.id.slice(-1) : c.kind === "escalator" ? "E" : "≡"; const blocked = PLAN && !PLAN.prof.allow[c.kind];
+      return `<g class="conn ${blocked ? "blocked" : ""}"><rect x="${c.x - 16}" y="${yy - 16}" width="32" height="32" rx="8"/><text x="${c.x}" y="${yy + 6}" text-anchor="middle">${glyph}</text><title>${esc(c[S.lang])}</title></g>`; }).join("");
+    const entry = f === m.entry ? `<g class="entry"><rect x="22" y="296" width="22" height="48" rx="4"/><text x="70" y="372" text-anchor="middle">${esc(t("entryShort"))}</text></g>` : "";
     let route = "", marks = "";
     if (PLAN) {
       PLAN.legs.forEach((L, li) => {
@@ -489,7 +497,7 @@
       PLAN.ordered.forEach((s, k) => { if (s.type === "svc") { const n = g[s.loc]; if (n.f === f) marks += `<g class="svcstop"><circle cx="${n.x}" cy="${n.y}" r="12"/><text x="${n.x}" y="${n.y + 5}" text-anchor="middle">${k + 1}</text></g>`; } });
       if (st && st.f === f && S.navStep < PLAN.steps.length) marks += `<g class="you"><circle class="pulse" cx="${st.at.x}" cy="${st.at.y}" r="14"/><circle cx="${st.at.x}" cy="${st.at.y}" r="10"/><text x="${st.at.x}" y="${st.at.y - 20}" text-anchor="middle">${esc(t("here"))}</text></g>`;
     }
-    el.innerHTML = `<svg viewBox="${VB.x} ${VB.y} ${VB.w} ${VB.h}" role="img" aria-label="${esc(m.name)} · ${floorLabel(f)}"><rect class="floorbg" x="20" y="40" width="${MAP_W - 40}" height="${MAP_H - 70}" rx="34"/><text class="flabel" x="44" y="76">${floorLabel(f)}</text>${corridors}${route}${shops}${svcs}${conns}${entry}${marks}</svg>`;
+    el.innerHTML = `<svg viewBox="${VB.x} ${VB.y} ${VB.w} ${VB.h}" role="img" aria-label="${esc(m.name)} · ${floorLabel(f)}"><rect class="floorbg" x="14" y="14" width="${MAP_W - 28}" height="${MAP_H - 52}" rx="28"/>${corridors}${free}${route}${shops}${svcs}${conns}${entry}${marks}${zones}<text class="flabel" x="${MAP_W - 30}" y="${MAP_H - 14}" text-anchor="end">${floorLabel(f)}</text></svg>`;
     const other = PLAN ? [...new Set(PLAN.legs.flatMap(L => (L.path || []).map(p => g[p.id].f)))].filter(x => x !== f) : [];
     const cont = $("#cont"); if (cont) cont.innerHTML = other.length ? other.map(x => `<button class="chip on" data-act="floor" data-f="${x}">${esc(t("continuesOn", { f: x }))} →</button>`).join("") : "";
   }
@@ -543,7 +551,7 @@
       case "home": go("home"); break;
       case "startFlow": go("geo"); break;
       case "resume": go(PLAN || S.stops.length ? "needs" : "mall"); break;
-      case "goto": if (S.screen === "account" && !["home", "geo", "mall"].includes(d.to)) { if (!validAcc()) { render(); $(accErr.first ? "#first" : "#email")?.focus(); return; } }
+      case "goto": if (S.screen === "account" && !["home", "geo"].includes(d.to)) { if (!validAcc()) { render(); $(accErr.first ? "#first" : "#email")?.focus(); return; } }
         if (S.screen === "profile") readAcc();
         if (d.to === "plan" || d.to === "nav") { if (!S.stops.length || !hasPlan()) return; compute(); }
         if (d.to === "nav" && !S.navStart) S.navStart = Date.now();
@@ -605,7 +613,7 @@
   });
   document.addEventListener("submit", e => {
     e.preventDefault();
-    if (e.target.id === "accForm") { if (validAcc()) go("needs"); else { render(); $(accErr.first ? "#first" : "#email")?.focus(); } }
+    if (e.target.id === "accForm") { if (validAcc()) go("mall"); else { render(); $(accErr.first ? "#first" : "#email")?.focus(); } }
     if (e.target.id === "profForm") { if (validAcc()) { profMsg = t("saved"); render(); setTimeout(() => { profMsg = ""; }, 2500); } else render(); }
     if (e.target.id === "expForm") { const a = parseFloat($("#ea").value); if (a > 0) { S.exp.push({ s: $("#es").value, a }); render(); } }
   });

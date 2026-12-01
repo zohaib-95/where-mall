@@ -204,7 +204,7 @@ const SERVICES = {
 };
 
 /* ----- Plan de démonstration (unités : 1 = 0,25 m) ----- */
-const MAP_W = 1000, MAP_H = 640;
+const MAP_W = 1000, MAP_H = 670;
 const VX = [200, 500, 800];            // couloirs verticaux
 const VY = [100, 200, 320, 440, 540];  // croisements
 const HX = [60, 200, 350, 500, 650, 800, 940]; // couloir principal (y = 320)
@@ -214,10 +214,10 @@ const SLOTS = [];
 VX.forEach(x => SLOT_Y.forEach(y => ["L", "R"].forEach(side => SLOTS.push({ x, y, side }))));
 /* Liaisons verticales, identiques à chaque niveau */
 const CONNECTORS = [
-  { id: "liftA", kind: "lift", x: 350, y: 320, fr: "Ascenseur A", en: "Lift A", es: "Ascensor A" },
-  { id: "liftB", kind: "lift", x: 940, y: 320, fr: "Ascenseur B", en: "Lift B", es: "Ascensor B" },
-  { id: "esc", kind: "escalator", x: 650, y: 320, fr: "Escalator", en: "Escalator", es: "Escalera mecánica" },
-  { id: "stairs", kind: "stairs", x: 500, y: 100, fr: "Escaliers", en: "Stairs", es: "Escaleras" }
+  { id: "liftA", kind: "lift", x: 350, y: 320, fr: "Ascenseur A", en: "Lift A", es: "Ascensor A", frArt: "l’ascenseur A", esArt: "el ascensor A" },
+  { id: "liftB", kind: "lift", x: 940, y: 320, fr: "Ascenseur B", en: "Lift B", es: "Ascensor B", frArt: "l’ascenseur B", esArt: "el ascensor B" },
+  { id: "esc", kind: "escalator", x: 650, y: 320, fr: "Escalator", en: "Escalator", es: "Escalera mecánica", frArt: "l’escalator", enArt: "the escalator", esArt: "la escalera mecánica" },
+  { id: "stairs", kind: "stairs", x: 500, y: 100, fr: "Escaliers", en: "Stairs", es: "Escaleras", frArt: "les escaliers", enArt: "the stairs", esArt: "las escaleras" }
 ];
 /* Services fixes par niveau (démo) */
 function servicePoints(mall) {

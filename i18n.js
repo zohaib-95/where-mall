@@ -1,6 +1,9 @@
 /* Where Mall — textes de l'interface : français, anglais, espagnol */
 const WM_I18N = {
   fr: {
+    legend: "Légende", lgRoute: "Trajet", lgLift: "Ascenseur", lgEsc: "Escalator", lgStairs: "Escaliers",
+    wStraight: "avancez tout droit sur {m} m", wAt: "Au niveau de {s}, ", wLeft: "tournez à gauche", wRight: "tournez à droite", wThen: ", puis avancez sur {m} m", wPass: " en passant devant {s}", and: "et", iNextTo: ", à côté de {n}",
+    lgYou: "Vous", lgStop: "Votre arrêt", lgFree: "Local", zone: "Zone", entryShort: "Entrée",
     slogan: "Le centre commercial, accessible à tous", levels: "niveaux", allStores: "Voir les {n} magasins",
     fT1: "Trouver", fT2: "Être guidé", fT3: "Pour tous", fT4: "Temps et budget", f4: "Suivez votre temps et vos dépenses pendant la visite",
     geoT: "Activez votre localisation", geoD: "Where Mall utilise votre position pour trouver le centre Westfield le plus proche de vous.",
@@ -11,7 +14,7 @@ const WM_I18N = {
     heroP: "Trouvez un produit, choisissez vos magasins et suivez un itinéraire adapté à vos besoins, à votre temps et à votre budget.",
     f1: "Recherche de produits, de marques, de magasins et de services", f2: "Itinéraire calculé sur le plan, étage par étage", f3: "Parcours adapté au fauteuil, à la vue, à l’ouïe et à l’âge",
     start: "Commencer", resume: "Reprendre mon parcours", hello: "Bonjour {n}",
-    steps: ["Position", "Centre", "Compte", "Besoins", "Parcours", "Navigation"],
+    steps: ["Position", "Compte", "Centre", "Besoins", "Parcours", "Carte"],
     accT: "Créez votre compte", accD: "Pour retrouver vos réglages et votre parcours à chaque visite.",
     langT: "Langue", soon: "Bientôt", first: "Prénom", email: "Adresse e-mail", emailOpt: "facultatif", age: "Tranche d’âge",
     ages: ["Moins de 18 ans", "18 à 39 ans", "40 à 64 ans", "65 ans et plus"],
@@ -73,6 +76,9 @@ const WM_I18N = {
     reset_all: "Réinitialiser l’application", sure: "Toucher encore pour tout effacer", profile: "Profil"
   },
   en: {
+    legend: "Key", lgRoute: "Route", lgLift: "Lift", lgEsc: "Escalator", lgStairs: "Stairs",
+    wStraight: "go straight ahead for {m} m", wAt: "At {s}, ", wLeft: "turn left", wRight: "turn right", wThen: ", then walk {m} m", wPass: ", passing {s}", and: "and", iNextTo: ", next to {n}",
+    lgYou: "You", lgStop: "Your stop", lgFree: "Unit", zone: "Zone", entryShort: "Entrance",
     slogan: "The shopping centre, accessible to everyone", levels: "levels", allStores: "See the {n} shops",
     fT1: "Find", fT2: "Get guided", fT3: "For everyone", fT4: "Time and budget", f4: "Track your time and spending during your visit",
     geoT: "Turn on your location", geoD: "Where Mall uses your position to find the Westfield centre nearest to you.",
@@ -83,7 +89,7 @@ const WM_I18N = {
     heroP: "Find a product, pick your shops and follow a route that fits your needs, your time and your budget.",
     f1: "Search products, brands, shops and services", f2: "Route drawn on the map, floor by floor", f3: "Routes adapted for wheelchairs, sight, hearing and age",
     start: "Get started", resume: "Resume my route", hello: "Hello {n}",
-    steps: ["Location", "Centre", "Account", "Needs", "Route", "Navigate"],
+    steps: ["Location", "Account", "Centre", "Needs", "Route", "Map"],
     accT: "Create your account", accD: "To keep your settings and route for every visit.",
     langT: "Language", soon: "Soon", first: "First name", email: "Email address", emailOpt: "optional", age: "Age group",
     ages: ["Under 18", "18 to 39", "40 to 64", "65 and over"],
@@ -145,6 +151,9 @@ const WM_I18N = {
     reset_all: "Reset the app", sure: "Tap again to clear everything", profile: "Profile"
   },
   es: {
+    legend: "Leyenda", lgRoute: "Ruta", lgLift: "Ascensor", lgEsc: "Escalera mecánica", lgStairs: "Escaleras",
+    wStraight: "sigue recto {m} m", wAt: "A la altura de {s}, ", wLeft: "gira a la izquierda", wRight: "gira a la derecha", wThen: " y camina {m} m", wPass: ", pasando por {s}", and: "y", iNextTo: ", junto a {n}",
+    lgYou: "Tú", lgStop: "Tu parada", lgFree: "Local", zone: "Zona", entryShort: "Entrada",
     slogan: "El centro comercial, accesible para todos", levels: "plantas", allStores: "Ver las {n} tiendas",
     fT1: "Encontrar", fT2: "Ser guiado", fT3: "Para todos", fT4: "Tiempo y presupuesto", f4: "Sigue tu tiempo y tus gastos durante la visita",
     geoT: "Activa tu ubicación", geoD: "Where Mall usa tu posición para encontrar el centro Westfield más cercano.",
@@ -155,7 +164,7 @@ const WM_I18N = {
     heroP: "Encuentra un producto, elige tus tiendas y sigue una ruta adaptada a tus necesidades, tu tiempo y tu presupuesto.",
     f1: "Búsqueda de productos, marcas, tiendas y servicios", f2: "Ruta calculada en el plano, planta por planta", f3: "Rutas adaptadas a silla de ruedas, vista, oído y edad",
     start: "Empezar", resume: "Retomar mi ruta", hello: "Hola {n}",
-    steps: ["Ubicación", "Centro", "Cuenta", "Necesidades", "Ruta", "Navegación"],
+    steps: ["Ubicación", "Cuenta", "Centro", "Necesidades", "Ruta", "Mapa"],
     accT: "Crea tu cuenta", accD: "Para guardar tus ajustes y tu ruta en cada visita.",
     langT: "Idioma", soon: "Pronto", first: "Nombre", email: "Correo electrónico", emailOpt: "opcional", age: "Edad",
     ages: ["Menos de 18", "De 18 a 39", "De 40 a 64", "65 o más"],
