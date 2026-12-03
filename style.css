@@ -679,3 +679,14 @@ body.contrast .sheet, body.contrast .gps-side, body.contrast .poscard, body.cont
 .tlegs li > span:last-child small { display: block; }
 .zfar .im-poi.anon, .zmid .im-poi.anon { display: none; }
 .zfar .im-foot { stroke-width: 1.4; }
+/* taille constante à l'écran quel que soit le zoom (comme une carte routière) */
+.imap-svg .sc { transform: scale(var(--s, 1)); }
+.imap-svg .im-room, .imap-svg .im-walk, .imap-svg .im-outline, .imap-svg .im-wall, .imap-svg .im-conn-room { vector-effect: non-scaling-stroke; }
+.imap-svg .im-room { stroke-width: 1px; } .imap-svg .im-room.sel { stroke-width: 2.5px; }
+.imap-svg .im-walk, .imap-svg .im-conn-room { stroke-width: .8px; } .imap-svg .im-outline { stroke-width: 1.2px; } .imap-svg .im-wall { stroke-width: 1.2px; }
+.imap-svg .im-rt { vector-effect: non-scaling-stroke; stroke-width: 6px; }
+.imap-svg .im-esc { vector-effect: non-scaling-stroke; stroke-width: 4px; stroke-dasharray: 3 2; }
+.imap-svg .im-stairs { vector-effect: non-scaling-stroke; stroke-width: 4px; stroke-dasharray: 1.5 1.5; }
+.imap-svg .im-ramp { vector-effect: non-scaling-stroke; stroke-width: 4px; }
+.imap-svg .im-foot { vector-effect: non-scaling-stroke; stroke-width: 5px; }
+.imap-svg .im-lbl { font-size: 2.4px; } .imap-svg .im-lbl.big { font-size: 2.9px; } .imap-svg .im-lbl.small { font-size: 2.1px; }
