@@ -144,7 +144,7 @@ const WM = (() => {
       return leg;
     });
     result.meters = Math.round(meters);
-    result.approx = R.approx;
+    result.approx = result.legs.some(L => L.route && L.route.approx);
     return result;
   }
 

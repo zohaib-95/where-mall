@@ -302,7 +302,8 @@ const WM_INDOOR = (() => {
     });
     /* niveau sans couloirs cartographiés : on considère tout l'intérieur du contour comme praticable (itinéraire approximatif) */
     const walkN = grid.map(g => { let n = 0; for (let k = 0; k < N; k++) if (g[k] === 1) n++; return n; });
-    lv.forEach((l, i) => { if (walkN[i] < 20 && model.outline) { const tmp = new Uint8Array(N); fillPoly(tmp, model.outline, 1); for (let k = 0; k < N; k++) if (tmp[k] && grid[i][k] === 0) grid[i][k] = 1; approx = true; } });
+    const approxL = new Set();
+    lv.forEach((l, i) => { if (walkN[i] < 20 && model.outline) { const tmp = new Uint8Array(N); fillPoly(tmp, model.outline, 1); for (let k = 0; k < N; k++) if (tmp[k] && grid[i][k] === 0) grid[i][k] = 1; approx = true; approxL.add(l); } });
     /* bouche les petits trous entre polygones voisins (dilatation d'une case dans le vide) */
     grid.forEach(g => { const add = []; for (let k = 0; k < N; k++) if (g[k] === 0) { const r = Math.floor(k / W), c = k % W; let a = 0; if (c > 0 && g[k - 1] === 1) a++; if (c < W - 1 && g[k + 1] === 1) a++; if (r > 0 && g[k - W] === 1) a++; if (r < H - 1 && g[k + W] === 1) a++; if (a >= 2) add.push(k); } add.forEach(k => { g[k] = 1; }); });
 
@@ -426,7 +427,7 @@ const WM_INDOOR = (() => {
       if (goal < 0) return { error: "noroute" };
       const legs = trace(goal);
       let meters = 0; legs.forEach(L => { if (L.pts) for (let n = 1; n < L.pts.length; n++) meters += Math.hypot(L.pts[n][0] - L.pts[n - 1][0], L.pts[n][1] - L.pts[n - 1][1]); });
-      return { legs, seconds: dist[goal], meters, approx, from: src, to: dest };
+      return { legs, seconds: dist[goal], meters, approx: legs.some(L => L.pts && approxL.has(L.l)), from: src, to: dest };
     }
     /* temps entre plusieurs points (Dijkstra depuis chaque point, arrêté quand tous les buts sont atteints) */
     function matrix(points, prof) {
