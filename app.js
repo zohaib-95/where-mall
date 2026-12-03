@@ -34,9 +34,10 @@
     vol: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9a4 4 0 0 1 0 6"/>', contrast: '<circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16z" fill="currentColor"/>',
     clock: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>', euro: '<path d="M17 6.5A6 6 0 1 0 17 17.5M5 10h8M5 14h8"/>', bag: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8a3 3 0 0 1 6 0"/>',
     compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>', tl: '<path d="M9 14 4 9l5-5"/><path d="M4 9h9a6 6 0 0 1 6 6v5"/>', tr: '<path d="m15 14 5-5-5-5"/><path d="M20 9h-9a6 6 0 0 0-6 6v5"/>',
+    car: '<path d="M5 16V11l2-5h10l2 5v5"/><path d="M3 16h18v3H3z"/><circle cx="7.5" cy="16" r="1.5"/><circle cx="16.5" cy="16" r="1.5"/>', bike: '<circle cx="6" cy="16" r="3.5"/><circle cx="18" cy="16" r="3.5"/><path d="M6 16l4-7h5l3 7M10 9l3 7M14 6h3"/>', bus: '<rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14M8 21v-3M16 21v-3"/><circle cx="8.5" cy="14.5" r="1"/><circle cx="15.5" cy="14.5" r="1"/>',
     walk: '<circle cx="13" cy="4" r="1.6"/><path d="M10 21l2-6 3 3v3M9 12l2-4 4 2 2 3M11 8l-3 3"/>', globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 2.5 14.5 0 17M12 3.5c-2.5 2.5-2.5 14.5 0 17"/>'
   };
-  const TABS = ["geo", "account", "mall", "needs", "plan", "nav"], TAB_IC = ["target", "user", "pin", "search", "route", "map"];
+  const TABS = ["account", "geo", "mall", "needs", "plan", "nav"], TAB_IC = ["user", "target", "pin", "search", "route", "map"];
   const ic = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
 
   /* ---------- Synthèse vocale / vibrations ---------- */
@@ -55,7 +56,7 @@
     document.documentElement.lang = S.lang;
   }
   function topbar() {
-    const idx = { geo: 0, account: 1, mall: 2, needs: 3, plan: 4, nav: 5 }[S.screen];
+    const idx = { account: 0, geo: 1, mall: 2, needs: 3, plan: 4, nav: 5 }[S.screen];
     const ini = (S.acc.first || "?").trim().charAt(0).toUpperCase() || "?";
     return `<header class="top">
       <button class="brand" data-act="home" aria-label="${t("home")}"><img src="logo.png" alt="" onerror="this.onerror=null;this.src='Where%20Mall.png'"><span><b>Where Mall</b><small>${S.screen === "home" ? esc(t("tagline")) : esc(mall().name)}</small></span></button>
@@ -65,7 +66,7 @@
         ${S.acc.first ? `<button class="avatar" data-act="goto" data-to="profile" aria-label="${esc(t("profileT"))}">${esc(ini)}</button>` : ""}
       </div>
     </header>
-    ${idx !== undefined ? `<nav class="tabs" aria-label="${esc(T().steps.join(", "))}">${T().steps.map((s, i) => { const to = TABS[i]; const ok = i <= idx || (i <= 3 && S.acc.first) || (i >= 4 && PLAN && S.stops.length && hasPlan()); return `<button data-act="goto" data-to="${to}" class="${i === idx ? "cur" : i < idx ? "done" : ""}" ${ok ? "" : "disabled"} ${i === idx ? 'aria-current="page"' : ""}>${ic(TAB_IC[i])}<span>${esc(s)}</span></button>`; }).join("")}</nav>` : ""}`;
+    ${idx !== undefined ? `<nav class="tabs" aria-label="${esc(T().steps.join(", "))}">${T().steps.map((s, i) => { const to = TABS[i]; const ok = i <= idx || to === "geo" || (i <= 3 && S.acc.first) || (i >= 4 && PLAN && S.stops.length && hasPlan()); return `<button data-act="goto" data-to="${to}" class="${i === idx ? "cur" : i < idx ? "done" : ""}" ${ok ? "" : "disabled"} ${i === idx ? 'aria-current="page"' : ""}>${ic(TAB_IC[i])}<span>${esc(s)}</span></button>`; }).join("")}</nav>` : ""}`;
   }
   function render() {
     applyBody(); save();
@@ -106,7 +107,7 @@
         <h2>${ic("pin")} ${esc(t("svMalls"))}</h2>
         <div id="svmalls" class="sv-list">${svMallRows()}</div>
         ${locMsg === t("locFail") || svGps === "denied" || svGps === "off" ? `<div class="field city"><label for="city">${esc(t("cityPick"))}</label><select id="city" data-act="city"><option value="">—</option>${CITIES.map((c, i) => `<option value="${i}" ${S.cityI === i ? "selected" : ""}>${esc(c[0])}</option>`).join("")}</select></div>` : ""}
-        <div class="geo-cta"><button class="btn big" data-act="goto" data-to="account">${esc(t("next"))}</button></div>
+        <div class="bar"><button class="btn ghost" data-act="goto" data-to="account">${esc(t("back"))}</button><button class="btn" data-act="goto" data-to="mall">${esc(t("next"))}</button></div>
         <p class="note tiny">${esc(t("geoPriv"))}</p>
       </div>
     </section>`;
@@ -115,16 +116,22 @@
   /* ---------- Carte GPS de la rue (street.js) ---------- */
   let svGps = "wait", svInfo = null, svLastList = 0;
   const svSpeed = () => S.needs.includes("wheel") ? 1.0 : (S.needs.includes("senior") || S.needs.includes("walk")) ? 0.9 : 1.3;
+  const SVM = { foot: ["walk", "modeFoot", "svWalk"], bike: ["bike", "modeBike", "svBikeT"], car: ["car", "modeCar", "svCarT"] };
+  const svMode = () => SVM[S.svMode] ? S.svMode : "foot";
+  const svMin = km_ => Math.max(1, Math.round(km_ * 1000 / ({ foot: svSpeed(), bike: 4.2, car: 7 }[svMode()]) / 60));
+  const indoorOk = id => WESTFIELD.includes(id);
   const svTarget = () => { const id = S.screen === "nav" ? S.mall : S.svTarget; return id && MALLS[id] ? { id, name: MALLS[id].name, lat: MALLS[id].lat, lon: MALLS[id].lon } : null; };
   function svMallRows() {
     const tg = svTarget();
-    const ids = WESTFIELD.slice().sort((a, b) => S.me ? km(S.me, MALLS[a]) - km(S.me, MALLS[b]) : 0);
-    return ids.map(id => { const m = MALLS[id], d = S.me ? km(S.me, m) : null, on = tg && tg.id === id;
-      return `<div class="sv-row ${on ? "sel" : ""}"><span class="mall-ic">${ic("pin")}</span><span class="mall-t"><b>${esc(m.name)}</b><small>${esc(m.city)}${d != null ? " · " + t("kmAway", { d: d < 10 ? d.toFixed(1) : Math.round(d) }) : ""}${d != null && d < 8 ? " · " + t("svWalk", { n: Math.max(1, Math.round(d * 1000 / svSpeed() / 60)) }) : ""}</small></span>
-        <button class="btn sm ${on ? "ghost" : ""}" data-act="${on ? "svStop" : "svGo"}" data-id="${id}" aria-pressed="${!!on}">${on ? esc(t("svStop")) : ic("walk") + " " + esc(t("svGo"))}</button></div>`; }).join("");
+    let ids = Object.keys(MALLS).sort((a, b) => S.me ? km(S.me, MALLS[a]) - km(S.me, MALLS[b]) : indoorOk(b) - indoorOk(a));
+    ids = [...new Set([...WESTFIELD, ...ids.slice(0, 6), ...(tg ? [tg.id] : [])])].sort((a, b) => S.me ? km(S.me, MALLS[a]) - km(S.me, MALLS[b]) : indoorOk(b) - indoorOk(a));
+    return ids.map(id => { const m = MALLS[id], d = S.me ? km(S.me, m) : null, on = tg && tg.id === id, max = { foot: 8, bike: 30, car: 900 }[svMode()];
+      return `<div class="sv-row ${on ? "sel" : ""}"><span class="mall-ic">${ic("pin")}</span><span class="mall-t"><b>${esc(m.name)}</b><small>${esc(m.city)}${d != null ? " · " + t("kmAway", { d: d < 10 ? d.toFixed(1) : Math.round(d) }) : ""}${d != null && d < max ? " · " + t(SVM[svMode()][2], { n: svMin(d) }) : ""}</small><span class="tag ${indoorOk(id) ? "ok" : ""}">${esc(t(indoorOk(id) ? "svIndoorYes" : "svIndoorNo"))}</span></span>
+        <button class="btn sm ${on ? "ghost" : ""}" data-act="${on ? "svStop" : "svGo"}" data-id="${id}" aria-pressed="${!!on}">${on ? esc(t("svStop")) : ic(SVM[svMode()][0]) + " " + esc(t("svGo"))}</button></div>`; }).join("");
   }
   function streetBlock() {
-    return `<div class="sv-wrap">
+    return `<div class="sv-modes" role="radiogroup" aria-label="${esc(t("svModeT"))}">${Object.keys(SVM).map(m => `<button role="radio" aria-checked="${svMode() === m}" class="${svMode() === m ? "on" : ""}" data-act="svMode" data-m="${m}">${ic(SVM[m][0])} ${esc(t(SVM[m][1]))}</button>`).join("")}<button data-act="svTransit">${ic("bus")} ${esc(t("modeTransit"))} ↗</button></div>
+    <div class="sv-wrap">
       <div id="sv" class="sv-map" role="region" aria-label="${esc(t("svMap"))}"><div class="sv-loading">${ic("globe")}<p>${esc(t("svLoading"))}</p></div></div>
       <div id="svtop" class="sv-top" aria-live="polite" hidden></div>
       <div class="sv-ctl">
@@ -145,7 +152,7 @@
     const cp = $("[data-act=svCompass]"); if (cp) cp.classList.toggle("on", !!i.compass);
     if (i.arrived && i.target) {
       top.hidden = false; top.className = "sv-top done";
-      top.innerHTML = `<span class="sv-turn">${ic("check")}</span><div><p class="big">${esc(t("svArrived", { m: i.target.name }))}</p><button class="btn sm" data-act="svIndoor">${esc(t("svIndoor"))}</button></div>`;
+      top.innerHTML = `<span class="sv-turn">${ic("check")}</span><div><p class="big">${esc(t("svArrived", { m: i.target.name }))}</p>${indoorOk(i.target.id) ? `<button class="btn sm" data-act="svIndoor">${esc(t("svIndoor"))}</button>` : `<small>${esc(t("svNoIndoor"))}</small>`}</div>`;
     } else if (i.route) {
       top.hidden = false; top.className = "sv-top";
       top.innerHTML = `<span class="sv-turn">${ic(KIND_IC[i.route.kind] || "up")}</span><div><p class="big">${esc(i.route.text)}</p>${i.route.straight ? `<small>${esc(t("svStraight"))}</small>` : ""}</div>`;
@@ -154,9 +161,9 @@
     const gpsTxt = i.gps === "ok" ? t("svGpsOk", { m: i.me && i.me.acc ? Math.round(i.me.acc) : "?" }) : i.gps === "denied" ? t("svGpsDenied") : i.gps === "off" ? t("svGpsOff") : t("svGpsWait");
     let html = `<p class="sv-gps ${i.gps === "ok" ? "ok" : i.gps === "wait" ? "" : "warn"}"><i></i>${esc(i.sim ? t("svSimOn") : gpsTxt)}</p>`;
     if (i.route && !i.arrived) {
-      const min = Math.max(1, Math.round(i.route.rem / svSpeed() / 60));
+      const min = Math.max(1, Math.round(i.mode !== "foot" && i.route.remS ? i.route.remS / 60 : i.route.rem / svSpeed() / 60));
       html += `<div class="sv-eta"><b>${esc(min >= 60 ? Math.floor(min / 60) + " h " + String(min % 60).padStart(2, "0") : min + " min")}</b><span>${esc(i.route.remTxt)} · ${esc(i.target.name)}</span></div>`;
-      html += `<div class="sv-acts"><button class="btn sm ${i.sim ? "ghost" : ""}" data-act="${i.sim ? "svSimStop" : "svSim"}">${ic(i.sim ? "x" : "walk")} ${esc(i.sim ? t("svSimStop") : t("svSim"))}</button>${S.screen === "geo" ? `<button class="btn sm ghost" data-act="svStop">${esc(t("svStop"))}</button>` : ""}</div>`;
+      html += `<div class="sv-acts"><button class="btn sm ${i.sim ? "ghost" : ""}" data-act="${i.sim ? "svSimStop" : "svSim"}">${ic(i.sim ? "x" : SVM[i.mode] ? SVM[i.mode][0] : "walk")} ${esc(i.sim ? t("svSimStop") : t("svSim"))}</button>${S.screen === "geo" ? `<button class="btn sm ghost" data-act="svStop">${esc(t("svStop"))}</button>` : ""}</div>`;
     } else if (!i.target && i.ready) html += `<p class="sv-hint">${esc(t("svPick"))}</p>`;
     if (i.far && i.target && !i.arrived) html += `<p class="sv-hint">${esc(t("svFar"))} <a class="link" href="https://www.google.com/maps/dir/?api=1&amp;destination=${i.target.lat},${i.target.lon}&amp;travelmode=transit" target="_blank" rel="noopener">${esc(t("svTransit"))} ↗</a></p>`;
     bot.innerHTML = html;
@@ -164,8 +171,8 @@
   function mountStreet() {
     const el = $("#sv"); if (!el || typeof WM_STREET === "undefined") return;
     WM_STREET.mount(el, {
-      lang: S.lang, me: S.me, center: S.me || { lat: MALLS[S.mall].lat, lon: MALLS[S.mall].lon }, is3d: !S.sv2d, target: svTarget(),
-      malls: WESTFIELD.map(id => ({ id, name: MALLS[id].name, lat: MALLS[id].lat, lon: MALLS[id].lon })),
+      lang: S.lang, me: S.me, mode: svMode(), center: S.me || { lat: MALLS[S.mall].lat, lon: MALLS[S.mall].lon }, is3d: !S.sv2d, target: svTarget(),
+      malls: (S.screen === "nav" ? WESTFIELD : Object.keys(MALLS)).map(id => ({ id, name: MALLS[id].name, lat: MALLS[id].lat, lon: MALLS[id].lon, lite: !indoorOk(id) })),
       speak: txt => speak(txt), buzz,
       onInfo: svPaint,
       onPos: (lat, lon) => { S.me = { lat, lon }; S.meSrc = "gps"; locMsg = "";
@@ -177,7 +184,7 @@
   }
   function svGo(id) {
     if (S.screen === "nav") { if (id !== S.mall) return; }
-    else { S.svTarget = id; if (!S.stops.length) setMall(id); }
+    else { S.svTarget = id; if (!S.stops.length && indoorOk(id)) setMall(id); }
     save(); WM_STREET.setTarget(svTarget());
     const r = $("#svmalls"); if (r) r.innerHTML = svMallRows();
   }
@@ -215,7 +222,7 @@
       </div>
       <aside class="col-side"><section class="panel"><h2>${ic("access")} ${esc(t("s4"))}</h2>${needsBlock()}<p class="sub">${esc(t("display"))}</p>${prefsBlock()}</section></aside>
     </form>
-    <div class="bar sticky"><button class="btn ghost" data-act="goto" data-to="geo">${esc(t("back"))}</button><button class="btn" type="submit" form="accForm">${esc(t("next"))}</button></div>`;
+    <div class="bar sticky"><button class="btn ghost" data-act="home">${esc(t("back"))}</button><button class="btn" type="submit" form="accForm">${esc(t("next"))}</button></div>`;
   }
   function readAcc() { const f = $("#first"), e = $("#email"); if (f) S.acc.first = f.value.trim(); if (e) S.acc.email = e.value.trim(); }
   function validAcc() {
@@ -249,7 +256,7 @@
       <button class="btn ghost" data-act="locate">${ic("target")} ${esc(t("near"))}</button></div>
       ${locMsg ? `<p class="note" role="status">${esc(locMsg)}</p>` : ""}
       <div class="malls" id="mrows">${mallRows()}</div>
-      <div class="bar sticky"><button class="btn ghost" data-act="goto" data-to="account">${esc(t("back"))}</button><button class="btn" data-act="goto" data-to="needs">${esc(t("next"))}</button></div>`;
+      <div class="bar sticky"><button class="btn ghost" data-act="goto" data-to="geo">${esc(t("back"))}</button><button class="btn" data-act="goto" data-to="needs">${esc(t("next"))}</button></div>`;
   }
   function setMall(id) { if (S.mall !== id) { S.mall = id; S.stops = []; S.start = { type: "entry" }; S.items = {}; S.exp = []; S.mapFloor = null; PLAN = null; } }
   function locate() {
@@ -662,9 +669,10 @@
     const a = b.dataset.act, d = b.dataset;
     switch (a) {
       case "home": go("home"); break;
-      case "startFlow": go("geo"); break;
+      case "startFlow": go("account"); break;
       case "resume": go(PLAN || S.stops.length ? "needs" : "mall"); break;
-      case "goto": if (S.screen === "account" && !["home", "geo"].includes(d.to)) { if (!validAcc()) { render(); $(accErr.first ? "#first" : "#email")?.focus(); return; } }
+      case "goto": if (S.screen === "account") readAcc();
+        if (S.screen === "account" && !["home", "geo"].includes(d.to)) { if (!validAcc()) { render(); $(accErr.first ? "#first" : "#email")?.focus(); return; } }
         if (S.screen === "profile") readAcc();
         if (d.to === "plan" || d.to === "nav") { if (!S.stops.length || !hasPlan()) return; compute(); }
         if (d.to === "nav" && !S.navStart) S.navStart = Date.now();
@@ -697,6 +705,8 @@
       case "svGo": svGo(d.id); break;
       case "svStop": if (S.screen === "nav") { S.mapMode = "route"; render(); break; } S.svTarget = null; save(); WM_STREET.setTarget(null); { const r = $("#svmalls"); if (r) r.innerHTML = svMallRows(); } break;
       case "svSim": WM_STREET.simulate(); break;
+      case "svMode": S.svMode = d.m; save(); WM_STREET.setMode(d.m); document.querySelectorAll(".sv-modes [data-act=svMode]").forEach(x => { const on = x.dataset.m === d.m; x.classList.toggle("on", on); x.setAttribute("aria-checked", on); }); { const r = $("#svmalls"); if (r) r.innerHTML = svMallRows(); } break;
+      case "svTransit": { const tg = svTarget() || MALLS[S.mall]; window.open(`https://www.google.com/maps/dir/?api=1&destination=${tg.lat},${tg.lon}&travelmode=transit`, "_blank", "noopener"); break; }
       case "svSimStop": WM_STREET.stopSim(); break;
       case "svIndoor": { if (S.screen === "nav") { S.mapMode = "route"; render(); break; }
         const id = (svInfo && svInfo.target && svInfo.target.id) || S.mall; if (id !== S.mall) setMall(id);
@@ -739,7 +749,7 @@
   });
   document.addEventListener("submit", e => {
     e.preventDefault();
-    if (e.target.id === "accForm") { if (validAcc()) go("mall"); else { render(); $(accErr.first ? "#first" : "#email")?.focus(); } }
+    if (e.target.id === "accForm") { if (validAcc()) go("geo"); else { render(); $(accErr.first ? "#first" : "#email")?.focus(); } }
     if (e.target.id === "profForm") { if (validAcc()) { profMsg = t("saved"); render(); setTimeout(() => { profMsg = ""; }, 2500); } else render(); }
     if (e.target.id === "expForm") { const a = parseFloat($("#ea").value); if (a > 0) { S.exp.push({ s: $("#es").value, a }); render(); } }
   });

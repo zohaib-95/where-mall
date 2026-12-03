@@ -11,23 +11,24 @@ const WM_STREET = (() => {
   const ML_JS = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js";
   const ML_CSS = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css";
   const STYLE = "https://tiles.openfreemap.org/styles/liberty";
-  const ROUTER = "https://routing.openstreetmap.de/routed-foot/route/v1/foot/";
-  const OFF_ROUTE = 35, ARRIVE = 25, SIM_SPEED = 5.5;
+  const ROUTER = m => `https://routing.openstreetmap.de/routed-${m}/route/v1/driving/`;
+  const OFF = { foot: 35, bike: 40, car: 55 }, ARR = { foot: 25, bike: 30, car: 45 }, SIM = { foot: 5.5, bike: 9, car: 16 }, FAR = { foot: 6000, bike: 25000, car: Infinity };
+  const mode = () => (o && OFF[o.mode]) ? o.mode : "foot";
   const reduce = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } };
 
   /* ---------- Consignes (3 langues) ---------- */
   const P = {
     fr: { dep: "Partez{on}", arr: "Vous êtes arrivé : {dest}", left: "Tournez à gauche{on}", right: "Tournez à droite{on}", sl: "Prenez légèrement à gauche{on}", sr: "Prenez légèrement à droite{on}",
       shl: "Tournez franchement à gauche{on}", shr: "Tournez franchement à droite{on}", str: "Continuez tout droit{on}", ut: "Faites demi-tour{on}", round: "Au rond-point, prenez la sortie {n}{on}",
-      end: "Au bout de la rue, ", fork: "À l’embranchement, ", in: "Dans {d}, ", on: " sur {name}", to: "Marchez vers {dest}, direction {card}",
+      end: "Au bout de la rue, ", fork: "À l’embranchement, ", in: "Dans {d}, ", on: " sur {name}", to: "Dirigez-vous vers {dest}, direction {card}",
       card: ["le nord", "le nord-est", "l’est", "le sud-est", "le sud", "le sud-ouest", "l’ouest", "le nord-ouest"] },
     en: { dep: "Head off{on}", arr: "You have arrived: {dest}", left: "Turn left{on}", right: "Turn right{on}", sl: "Bear left{on}", sr: "Bear right{on}",
       shl: "Turn sharp left{on}", shr: "Turn sharp right{on}", str: "Continue straight{on}", ut: "Make a U-turn{on}", round: "At the roundabout, take exit {n}{on}",
-      end: "At the end of the road, ", fork: "At the fork, ", in: "In {d}, ", on: " onto {name}", to: "Walk towards {dest}, heading {card}",
+      end: "At the end of the road, ", fork: "At the fork, ", in: "In {d}, ", on: " onto {name}", to: "Head towards {dest}, heading {card}",
       card: ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"] },
     es: { dep: "Sal{on}", arr: "Has llegado: {dest}", left: "Gira a la izquierda{on}", right: "Gira a la derecha{on}", sl: "Ve ligeramente a la izquierda{on}", sr: "Ve ligeramente a la derecha{on}",
       shl: "Gira bruscamente a la izquierda{on}", shr: "Gira bruscamente a la derecha{on}", str: "Sigue recto{on}", ut: "Da media vuelta{on}", round: "En la rotonda, toma la salida {n}{on}",
-      end: "Al final de la calle, ", fork: "En la bifurcación, ", in: "En {d}, ", on: " por {name}", to: "Camina hacia {dest}, dirección {card}",
+      end: "Al final de la calle, ", fork: "En la bifurcación, ", in: "En {d}, ", on: " por {name}", to: "Dirígete hacia {dest}, dirección {card}",
       card: ["norte", "noreste", "este", "sureste", "sur", "suroeste", "oeste", "noroeste"] }
   };
   const fmt = (s, o) => String(s).replace(/\{(\w+)\}/g, (_, k) => o[k] ?? "");
@@ -73,11 +74,11 @@ const WM_STREET = (() => {
     }
     const n = R.coords.length; return { p: R.coords[n - 1], h: n > 1 ? bearing(R.coords[n - 2], R.coords[n - 1]) : 0 };
   }
-  function makeRoute(coords, steps, straight) {
+  function makeRoute(coords, steps, straight, duration) {
     const cum = [0]; for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + meters(coords[i - 1], coords[i]));
     let from = 0;
     steps.forEach(s => { let bi = from, bd = Infinity; for (let i = from; i < coords.length; i++) { const d = meters(coords[i], s.loc); if (d < bd) { bd = d; bi = i; } } s.along = cum[bi]; from = bi; });
-    return { coords, cum, steps, total: cum[cum.length - 1], straight: !!straight };
+    return { coords, cum, steps, total: cum[cum.length - 1], straight: !!straight, duration: duration || null };
   }
 
   /* ---------- État ---------- */
@@ -146,7 +147,7 @@ const WM_STREET = (() => {
     mallMks.forEach(m => m.remove()); mallMks = [];
     (o.malls || []).forEach(m => {
       const el = document.createElement("button"); el.type = "button";
-      el.className = "sv-mall" + (o.target && o.target.id === m.id ? " sel" : ""); el.dataset.id = m.id;
+      el.className = "sv-mall" + (o.target && o.target.id === m.id ? " sel" : "") + (m.lite ? " lite" : ""); el.dataset.id = m.id;
       el.innerHTML = '<span class="sv-pin"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19V7l7 6 7-6v12"/></svg></span><b></b>';
       el.querySelector("b").textContent = m.name; el.setAttribute("aria-label", m.name);
       el.addEventListener("click", ev => { ev.stopPropagation(); if (o.onPick) o.onPick(m.id); });
@@ -188,7 +189,8 @@ const WM_STREET = (() => {
   function camera(first) {
     if (!map || !me) return;
     const nav = R && !arrived && heading != null;
-    map.easeTo({ center: [me.lon, me.lat], zoom: first ? 17.5 : Math.max(map.getZoom(), 16.5), bearing: nav ? heading : map.getBearing(), pitch: is3d ? (nav ? 62 : 55) : 0, duration: reduce() ? 0 : 700 });
+    const z = mode() === "car" ? 16 : 17;
+    map.easeTo({ center: [me.lon, me.lat], zoom: first ? z + 0.5 : Math.max(map.getZoom(), z - 0.5), bearing: nav ? heading : map.getBearing(), pitch: is3d ? (nav ? 62 : 55) : 0, duration: reduce() ? 0 : 700 });
   }
 
   /* ---------- Boussole ---------- */
@@ -218,13 +220,13 @@ const WM_STREET = (() => {
     try {
       const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
       const tm = setTimeout(() => ctrl && ctrl.abort(), 12000);
-      const res = await fetch(`${ROUTER}${me.lon.toFixed(6)},${me.lat.toFixed(6)};${tg.lon},${tg.lat}?overview=full&geometries=geojson&steps=true`, ctrl ? { signal: ctrl.signal } : {});
+      const res = await fetch(`${ROUTER(mode())}${me.lon.toFixed(6)},${me.lat.toFixed(6)};${tg.lon},${tg.lat}?overview=full&geometries=geojson&steps=true`, ctrl ? { signal: ctrl.signal } : {});
       clearTimeout(tm);
       const j = await res.json();
       if (j.code !== "Ok" || !j.routes || !j.routes[0]) throw new Error("route");
       const r = j.routes[0];
       const steps = r.legs[0].steps.map(s => ({ loc: s.maneuver.location, type: s.maneuver.type, mod: s.maneuver.modifier, exit: s.maneuver.exit, name: s.name || "" }));
-      route = makeRoute(r.geometry.coordinates, steps, false);
+      route = makeRoute(r.geometry.coordinates, steps, false, r.duration);
     } catch (e) { route = null; }
     if (g !== gen || !o.target || o.target.id !== tg.id) { routing = false; return; }
     if (!route) { // repli : ligne droite et direction
@@ -250,8 +252,8 @@ const WM_STREET = (() => {
     if (!R || !me) return;
     const p = [me.lon, me.lat], pr = project(R, p);
     const toEnd = meters(p, R.coords[R.coords.length - 1]);
-    if (!arrived && (toEnd < ARRIVE || R.total - pr.along < 12)) { arrived = true; stopSim(); say("arrive", phrase({ type: "arrive" })); if (o.onArrive) o.onArrive(o.target && o.target.id); cur = null; return; }
-    if (!R.straight && pr.d > OFF_ROUTE) { if (++offCount >= 3 && Date.now() - lastRoute > 8000 && !sim) { R = null; requestRoute(); return; } } else offCount = 0;
+    if (!arrived && (toEnd < ARR[mode()] || R.total - pr.along < 12)) { arrived = true; stopSim(); say("arrive", phrase({ type: "arrive" })); if (o.onArrive) o.onArrive(o.target && o.target.id); cur = null; return; }
+    if (!R.straight && pr.d > OFF[mode()]) { if (++offCount >= 3 && Date.now() - lastRoute > 8000 && !sim) { R = null; requestRoute(); return; } } else offCount = 0;
     let k = R.steps.findIndex((s, j) => j > 0 && s.along > pr.along + 3); if (k < 0) k = R.steps.length - 1;
     const st = R.steps[k], dNext = Math.max(0, st.along - pr.along);
     const first = R.steps[0];
@@ -271,9 +273,9 @@ const WM_STREET = (() => {
     stopSim(); arrived = false; follow = true;
     let along = me ? project(R, [me.lon, me.lat]).along : 0;
     sim = setInterval(() => {
-      along += SIM_SPEED * 0.5;
+      along += SIM[mode()] * 0.5;
       const pt = pointAt(R, Math.min(along, R.total));
-      onFix({ lat: pt.p[1], lon: pt.p[0], acc: 5, h: pt.h, v: 1.4 });
+      onFix({ lat: pt.p[1], lon: pt.p[0], acc: 5, h: pt.h, v: SIM[mode()] / 4 });
       if (along >= R.total) stopSim();
     }, 500);
     info(); return true;
@@ -297,11 +299,17 @@ const WM_STREET = (() => {
     }
     info();
   }
+  function setMode(m) {
+    if (!o || !OFF[m] || o.mode === m) return; o.mode = m; stopSim();
+    R = null; arrived = false; spoken = ""; cur = null; follow = true;
+    if (map && ready) { const src = map.getSource("wm-route"); if (src) src.setData({ type: "FeatureCollection", features: [] }); if (o.target && me) requestRoute(); }
+    info();
+  }
   function info(extra) {
     if (!o || !o.onInfo) return;
     o.onInfo(Object.assign({ ready, gps, me, follow, is3d, routing, arrived, sim: !!sim, compass: !!orient, target: o.target || null,
-      route: R && cur ? { text: cur.text, kind: cur.kind, rem: cur.rem, remTxt: distTxt(cur.rem), straight: R.straight, total: R.total } : null,
-      far: R ? R.total > 6000 : (me && o.target ? meters([me.lon, me.lat], [o.target.lon, o.target.lat]) > 6000 : false) }, extra || {}));
+      mode: mode(), route: R && cur ? { text: cur.text, kind: cur.kind, rem: cur.rem, remTxt: distTxt(cur.rem), straight: R.straight, total: R.total, remS: R.duration && R.total ? R.duration * cur.rem / R.total : null } : null,
+      far: R ? R.total > FAR[mode()] : (me && o.target ? meters([me.lon, me.lat], [o.target.lon, o.target.lat]) > FAR[mode()] : false) }, extra || {}));
   }
   function destroyMap() {
     clearTimeout(failTimer); stopSim(); stopCompass();
@@ -313,5 +321,5 @@ const WM_STREET = (() => {
   }
   function destroy() { gen++; destroyMap(); o = null; R = null; cur = null; }
 
-  return { mount, destroy, recenter, toggle3d, setTarget, simulate, stopSim, compass, reroute: () => { R = null; requestRoute(); }, _phrase: phrase, _distTxt: distTxt };
+  return { mount, destroy, recenter, toggle3d, setTarget, setMode, simulate, stopSim, compass, reroute: () => { R = null; requestRoute(); }, _phrase: phrase, _distTxt: distTxt };
 })();
