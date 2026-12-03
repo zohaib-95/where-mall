@@ -1,4 +1,9 @@
-/* Where Mall — interface : écrans, carte interactive, navigation */
+/* Where Mall — interface
+   Onglets : Compte → Centre → Besoins → GPS → Parcours.
+   Centre   : plan intérieur réel (OpenStreetMap) du centre choisi, boutiques cliquables, étages.
+   Besoins  : recherche (produit, marque, magasin, restaurant, service) reliée au plan, contraintes, génération.
+   GPS      : grande carte extérieure, à pied / vélo / voiture / transports en commun, jusqu'au centre.
+   Parcours : navigation intérieure pas à pas, ordre des arrêts, distances, progression, localisation réelle. */
 (() => {
   "use strict";
   const $ = (s, r = document) => r.querySelector(s);
@@ -6,81 +11,113 @@
   const fmt = (s, o = {}) => String(s).replace(/\{(\w+)\}/g, (_, k) => o[k] ?? "");
 
   /* ---------- État ---------- */
-  const DEFAULT = { lang: "fr", screen: "home", mall: "forum", stops: [], q: "", time: 60, budget: 100, maxStores: 4, visit: 10,
-    needs: [], none: true, contrast: false, size: 0, voice: false, vibrate: false, start: { type: "entry" }, end: "none", navStep: 0, mapFloor: null,
-    acc: { first: "", email: "", age: 1 }, me: null, meSrc: null, mq: "", car: null, exp: [], navStart: null, items: {} };
+  const DEFAULT = { lang: "fr", screen: "home", mall: "forum", stops: [], q: "", time: 90, budget: 150, maxStores: 5, visit: 10,
+    needs: [], contrast: false, size: 0, voice: false, vibrate: false, simple: false, acc: { first: "", email: "", age: "" },
+    me: null, svMode: "foot", sv2d: false, svTarget: null, ipos: null, navStep: 0, navStart: null, exp: [], car: "", startEnt: "", mq: "" };
   let S = { ...DEFAULT };
-  try { S = { ...DEFAULT, ...JSON.parse(localStorage.getItem("whereMall2") || "{}") }; } catch (e) {}
+  try { const raw = JSON.parse(localStorage.getItem("whereMall3") || "{}"); S = { ...DEFAULT, ...raw, acc: { ...DEFAULT.acc, ...(raw.acc || {}) } }; } catch (e) {}
   if (!WM_I18N[S.lang]) S.lang = "fr";
-  const WESTFIELD = ["forum", "quatre", "lpd"];
-  if (!WESTFIELD.includes(S.mall)) S.mall = "forum";
   if (!MALLS[S.mall]) S.mall = "forum";
-  let PLAN = null, picking = false, lastSpoken = "";
-  const save = () => { try { localStorage.setItem("whereMall2", JSON.stringify(S)); } catch (e) {} };
+  if (S.screen === "nav" || S.screen === "geo" || S.screen === "profile") S.screen = "home";
+  const save = () => { try { localStorage.setItem("whereMall3", JSON.stringify(S)); } catch (e) {} };
   const T = () => WM_I18N[S.lang];
-  const t = (k, o) => fmt(T()[k] ?? k, o);
-  const mall = () => WM.getMall(S.mall);
-  const hasPlan = () => mall().floors.length > 0;
-  const hasStores = () => mall().stores.length > 0;
-  const catLabel = k => CATS[k][S.lang];
-  const floorLabel = f => t("floor", { f });
+  const t = (k, o) => fmt(T()[k] ?? WM_I18N.fr[k] ?? k, o);
+  const catLabel = k => (CATS[k] || CATS.autre)[S.lang];
+  const lvl = l => WM_INDOOR.levelName(l, S.lang);
+  const mallInfo = () => MALLS[S.mall];
+  const km = (a, m) => { const r = x => x * Math.PI / 180, dl = r(m.lat - a.lat), dn = r(m.lon - a.lon); const h = Math.sin(dl / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(m.lat)) * Math.sin(dn / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
+  const kmTxt = d => d < 10 ? d.toFixed(1).replace(".", S.lang === "en" ? "." : ",") : String(Math.round(d));
+  const COLORS = Object.fromEntries(Object.entries(CATS).map(([k, c]) => [k, c.color]));
 
   /* ---------- Icônes ---------- */
   const IC = {
-    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', map: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>', pin: '<path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', pin: '<path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
     route: '<circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h8a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h8"/>', access: '<circle cx="12" cy="4.5" r="1.6"/><path d="M5 8.5h14M12 8.5v6M8.5 21l3.5-7 3.5 7"/>',
     plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', target: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
-    back: '<path d="M15 5l-7 7 7 7"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', check: '<path d="m5 12 5 5 9-10"/>', up: '<path d="m6 15 6-6 6 6"/>',
+    back: '<path d="M15 5l-7 7 7 7"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', check: '<path d="m5 12 5 5 9-10"/>', up: '<path d="m6 15 6-6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
     vol: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9a4 4 0 0 1 0 6"/>', contrast: '<circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16z" fill="currentColor"/>',
     clock: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>', euro: '<path d="M17 6.5A6 6 0 1 0 17 17.5M5 10h8M5 14h8"/>', bag: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8a3 3 0 0 1 6 0"/>',
+    walk: '<circle cx="13" cy="4" r="1.6"/><path d="M10 21l2-6 3 3v3M9 12l2-4 4 2 2 3M11 8l-3 3"/>', globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 2.5 14.5 0 17M12 3.5c-2.5 2.5-2.5 14.5 0 17"/>',
     compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>', tl: '<path d="M9 14 4 9l5-5"/><path d="M4 9h9a6 6 0 0 1 6 6v5"/>', tr: '<path d="m15 14 5-5-5-5"/><path d="M20 9h-9a6 6 0 0 0-6 6v5"/>',
-    car: '<path d="M5 16V11l2-5h10l2 5v5"/><path d="M3 16h18v3H3z"/><circle cx="7.5" cy="16" r="1.5"/><circle cx="16.5" cy="16" r="1.5"/>', bike: '<circle cx="6" cy="16" r="3.5"/><circle cx="18" cy="16" r="3.5"/><path d="M6 16l4-7h5l3 7M10 9l3 7M14 6h3"/>', bus: '<rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14M8 21v-3M16 21v-3"/><circle cx="8.5" cy="14.5" r="1"/><circle cx="15.5" cy="14.5" r="1"/>',
-    walk: '<circle cx="13" cy="4" r="1.6"/><path d="M10 21l2-6 3 3v3M9 12l2-4 4 2 2 3M11 8l-3 3"/>', globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 2.5 14.5 0 17M12 3.5c-2.5 2.5-2.5 14.5 0 17"/>'
+    car: '<path d="M5 16V11l2-5h10l2 5v5"/><path d="M3 16h18v3H3z"/><circle cx="7.5" cy="16" r="1.5"/><circle cx="16.5" cy="16" r="1.5"/>', bike: '<circle cx="6" cy="16" r="3.5"/><circle cx="18" cy="16" r="3.5"/><path d="M6 16l4-7h5l3 7M10 9l3 7M14 6h3"/>',
+    bus: '<rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14M8 21v-3M16 21v-3"/><circle cx="8.5" cy="14.5" r="1"/><circle cx="15.5" cy="14.5" r="1"/>',
+    qr: '<rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><path d="M14 14h2v2h-2zM18 14h2M14 18h2v2M18 18h2v2"/>',
+    steps: '<path d="M8 4c2 0 3 2 3 4s-1 4-3 4-2-2-2-4 0-4 2-4zM16 10c2 0 2 2 2 4s-1 4-3 4-2-2-2-4 1-4 3-4zM7 15h3M14 21h3"/>', hand: '<path d="M8 13V5a1.5 1.5 0 0 1 3 0v6M11 11V4a1.5 1.5 0 0 1 3 0v7M14 11V5a1.5 1.5 0 0 1 3 0v8c0 4-2.5 7-6 7s-5-2-6.5-5L3 11a1.5 1.5 0 0 1 2.5-1.5L8 13"/>',
+    layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>', print: '<path d="M7 9V4h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="7" y="14" width="10" height="7"/>',
+    flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>', refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>'
   };
-  const TABS = ["account", "geo", "mall", "needs", "plan", "nav"], TAB_IC = ["user", "target", "pin", "search", "route", "map"];
-  const ic = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
+  const ic = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[n] || ""}</svg>`;
+  const TABS = ["account", "mall", "needs", "gps", "plan"], TAB_IC = ["user", "layers", "search", "compass", "route"];
 
-  /* ---------- Synthèse vocale / vibrations ---------- */
-  const voiceOn = () => !!S.voice;
-  function speak(text, force) {
-    if (!force && !voiceOn()) return;
-    try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = { fr: "fr-FR", en: "en-GB", es: "es-ES" }[S.lang]; speechSynthesis.speak(u); lastSpoken = text; } catch (e) {}
-  }
+  /* ---------- Voix / vibrations ---------- */
+  function speak(text, force) { if (!force && !S.voice) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = { fr: "fr-FR", en: "en-GB", es: "es-ES" }[S.lang]; speechSynthesis.speak(u); } catch (e) {} }
   function buzz() { if (S.vibrate || S.needs.includes("deaf")) try { navigator.vibrate && navigator.vibrate([120, 60, 120]); } catch (e) {} }
+  let liveMsg = ""; function announce(text) { liveMsg = text; const el = $("#live"); if (el) el.textContent = text; }
+
+  /* ---------- Modèle intérieur du centre ---------- */
+  let MODEL = null, ROUTER = null, STORES = [], MODEL_FOR = null, MODEL_ERR = null, loading = null;
+  function ensureModel(force) {
+    if (!force && MODEL && MODEL_FOR === S.mall) return Promise.resolve(MODEL);
+    if (!force && loading && loading.id === S.mall) return loading.p;
+    const id = S.mall, m = MALLS[id];
+    MODEL_ERR = null;
+    const p = WM_INDOOR.load({ id, name: m.name, lat: m.lat, lon: m.lon, bbox: m.bbox }, { live: !!force }).then(model => {
+      if (S.mall !== id) return model;
+      MODEL = model; MODEL_FOR = id; ROUTER = null; STORES = WM.stores(id, model); loading = null; applyPendingQR(); return model;
+    }).catch(e => { if (S.mall === id) { MODEL_ERR = e; MODEL = null; MODEL_FOR = null; STORES = WM.stores(id, null); } loading = null; throw e; });
+    loading = { id, p }; return p;
+  }
+  const router = () => ROUTER || (ROUTER = WM_INDOOR.Router(MODEL));
+  function quality() {
+    if (!MODEL) return null;
+    const k = {}; MODEL.feats.forEach(f => k[f.k] = (k[f.k] || 0) + 1);
+    const walk = (k.corridor || 0) + (k.area || 0) + (k.level || 0), withPos = STORES.filter(s => s.pos).length, off = STORES.filter(s => s.src === "official" && !s.pos);
+    return { levels: MODEL.levels, walk, rooms: k.room || 0, shops: k.shop || 0, esc: k.esc || 0, stairs: k.stairs || 0, elev: (k.elev || 0) + (k.elevroom || 0), wc: (k.wc || 0) + MODEL.feats.filter(f => f.s === "toilets").length, ent: k.ent || 0, withPos, off, outline: !!MODEL.outline, indoor: walk > 3, date: MODEL.fetched };
+  }
+
+  /* ---------- QR code / lien de repérage ---------- */
+  let pendingQR = null;
+  (function readURL() { try { const r = WM_IPOS.parseLink(location.href); if (r && MALLS[r.mall]) { if (r.mall !== S.mall) setMall(r.mall); pendingQR = r; S.screen = S.stops.length ? "plan" : "mall"; history.replaceState(null, "", location.pathname); } } catch (e) {} })();
+  function applyPendingQR() {
+    if (!pendingQR || !MODEL || pendingQR.mall !== S.mall) return;
+    const p = pendingQR.at ? WM_IPOS.posOfFeature(MODEL, pendingQR.at) : pendingQR.pos ? { ...pendingQR.pos, label: "" } : null;
+    pendingQR = null;
+    if (p) { setPos({ l: p.l, x: p.x, y: p.y, src: "qr", label: p.label }); announce(t("posQR", { p: p.label || lvl(p.l) })); }
+  }
 
   /* ---------- Squelette ---------- */
   function applyBody() {
     document.body.classList.toggle("contrast", !!S.contrast);
-    document.body.classList.toggle("large", S.size === 1);
-    document.body.classList.toggle("xlarge", S.size === 2);
+    document.body.classList.toggle("large", S.size === 1); document.body.classList.toggle("xlarge", S.size === 2);
+    document.body.classList.toggle("simple", !!S.simple);
     document.documentElement.lang = S.lang;
   }
   function topbar() {
-    const idx = { account: 0, geo: 1, mall: 2, needs: 3, plan: 4, nav: 5 }[S.screen];
-    const ini = (S.acc.first || "?").trim().charAt(0).toUpperCase() || "?";
-    return `<header class="top">
-      <button class="brand" data-act="home" aria-label="${t("home")}"><img src="logo.png" alt="" onerror="this.onerror=null;this.src='Where%20Mall.png'"><span><b>Where Mall</b><small>${S.screen === "home" ? esc(t("tagline")) : esc(mall().name)}</small></span></button>
+    const idx = TABS.indexOf(S.screen);
+    const ini = (S.acc.first || "").trim().charAt(0).toUpperCase();
+    return `<a class="skip" href="#main">${esc(t("skip"))}</a><header class="top">
+      <button class="brand" data-act="home" aria-label="${esc(t("home"))}"><img src="logo.png" alt="" onerror="this.onerror=null;this.src='Where%20Mall.png'"><span><b>Where Mall</b><small>${S.screen === "home" ? esc(t("tagline")) : esc(mallInfo().name)}</small></span></button>
       <div class="top-act">
         <label class="pill sel">${ic("globe")}<select data-act="langSel" aria-label="${esc(t("langT"))}">${[["fr", "FR"], ["en", "EN"], ["es", "ES"]].map(([v, l]) => `<option value="${v}" ${S.lang === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <button class="pill ${S.contrast ? "on" : ""}" data-act="contrast" aria-pressed="${!!S.contrast}" aria-label="${t("contrast")}">${ic("contrast")}<span class="hide-s">${t("contrast")}</span></button>
-        ${S.acc.first ? `<button class="avatar" data-act="goto" data-to="profile" aria-label="${esc(t("profileT"))}">${esc(ini)}</button>` : ""}
+        <button class="pill ${S.contrast ? "on" : ""}" data-act="contrast" aria-pressed="${!!S.contrast}" aria-label="${esc(t("contrast"))}">${ic("contrast")}<span class="hide-s">${esc(t("contrast"))}</span></button>
+        ${ini ? `<button class="avatar" data-act="goto" data-to="account" aria-label="${esc(t("tabs").split("|")[0])}">${esc(ini)}</button>` : ""}
       </div>
     </header>
-    ${idx !== undefined ? `<nav class="tabs" aria-label="${esc(T().steps.join(", "))}">${T().steps.map((s, i) => { const to = TABS[i]; const ok = i <= idx || to === "geo" || (i <= 3 && S.acc.first) || (i >= 4 && PLAN && S.stops.length && hasPlan()); return `<button data-act="goto" data-to="${to}" class="${i === idx ? "cur" : i < idx ? "done" : ""}" ${ok ? "" : "disabled"} ${i === idx ? 'aria-current="page"' : ""}>${ic(TAB_IC[i])}<span>${esc(s)}</span></button>`; }).join("")}</nav>` : ""}`;
+    <nav class="tabs" aria-label="${esc(t("tabsLabel"))}">${t("tabs").split("|").map((s, i) => `<button data-act="goto" data-to="${TABS[i]}" class="${i === idx ? "cur" : ""}" ${i === idx ? 'aria-current="page"' : ""}>${ic(TAB_IC[i])}<span>${esc(s)}</span>${TABS[i] === "needs" && S.stops.length ? `<i class="badge" aria-label="${esc(t("nStops", { n: S.stops.length }))}">${S.stops.length}</i>` : ""}</button>`).join("")}</nav>
+    <p id="live" class="sr" aria-live="polite">${esc(liveMsg)}</p>`;
   }
+  let IM = null;
+  function teardown() { try { WM_STREET.destroy(); } catch (e) {} if (IM) { IM.destroy(); IM = null; } try { WM_IPOS.stopScan(); } catch (e) {} }
   function render() {
-    applyBody(); save();
-    const v = { home: vHome, geo: vGeo, account: vAccount, mall: vMall, needs: vNeeds, plan: vPlan, nav: vNav, profile: vProfile }[S.screen] || vHome;
-    if (typeof WM_OSM !== "undefined") WM_OSM.destroy();
-    if (typeof WM_STREET !== "undefined") WM_STREET.destroy();
-    $("#app").innerHTML = topbar() + `<main class="screen s-${S.screen}">${v()}</main>`;
-    if (S.screen === "geo") mountStreet();
-    if (S.screen === "nav") { const mm = mapMode(); if (mm === "osm") { mountOsm(); bindDest(); } else if (mm === "street") { mountStreet(); bindDest(); } else mountMap(); announceStep(false); }
+    applyBody(); save(); teardown();
+    const v = { home: vHome, account: vAccount, mall: vMall, needs: vNeeds, gps: vGps, plan: vPlan }[S.screen] || vHome;
+    $("#app").innerHTML = topbar() + `<main id="main" class="screen s-${S.screen}" tabindex="-1">${v()}</main>${qrModal()}`;
+    ({ mall: mountMall, needs: mountNeeds, gps: mountGps, plan: mountPlan }[S.screen] || (() => {}))();
     if (S.screen === "needs") bindSearch();
   }
   function go(screen) { S.screen = screen; render(); window.scrollTo(0, 0); const h = $("main h1"); if (h) { h.setAttribute("tabindex", "-1"); h.focus({ preventScroll: true }); } }
 
-  /* ---------- Étape 1 : accueil ---------- */
+  /* ---------- Accueil ---------- */
   function vHome() {
     return `<section class="welcome">
       <img class="biglogo" src="logo.png" alt="Logo Where Mall" onerror="this.onerror=null;this.src='Where%20Mall.png'">
@@ -88,677 +125,527 @@
       <h1 class="appname">Where Mall</h1>
       <p class="slogan">${esc(t("slogan"))}</p>
       <p class="func">${esc(t("heroP"))}</p>
-      <div class="hero-cta"><button class="btn big" data-act="startFlow">${esc(t("start"))}</button><button class="btn ghost big" data-act="goto" data-to="geo">${ic("compass")} ${esc(t("svOpen"))}</button>${S.stops.length ? `<button class="btn ghost big" data-act="resume">${esc(t("resume"))}</button>` : ""}</div>
+      <div class="hero-cta"><button class="btn big" data-act="goto" data-to="${S.acc.first ? "mall" : "account"}">${esc(t("start"))}</button><button class="btn ghost big" data-act="goto" data-to="gps">${ic("compass")} ${esc(t("openGps"))}</button>${S.stops.length ? `<button class="btn ghost big" data-act="goto" data-to="plan">${ic("route")} ${esc(t("resume"))}</button>` : ""}</div>
     </section>
     <section class="feats">
-      <div class="feat">${ic("search")}<p><b>${esc(t("fT1"))}</b>${esc(t("f1"))}</p></div>
-      <div class="feat">${ic("route")}<p><b>${esc(t("fT2"))}</b>${esc(t("f2"))}</p></div>
-      <div class="feat">${ic("access")}<p><b>${esc(t("fT3"))}</b>${esc(t("f3"))}</p></div>
-      <div class="feat">${ic("clock")}<p><b>${esc(t("fT4"))}</b>${esc(t("f4"))}</p></div>
+      <div class="feat">${ic("layers")}<p><b>${esc(t("fT1"))}</b>${esc(t("f1"))}</p></div>
+      <div class="feat">${ic("search")}<p><b>${esc(t("fT2"))}</b>${esc(t("f2"))}</p></div>
+      <div class="feat">${ic("compass")}<p><b>${esc(t("fT3"))}</b>${esc(t("f3"))}</p></div>
+      <div class="feat">${ic("access")}<p><b>${esc(t("fT4"))}</b>${esc(t("f4"))}</p></div>
     </section>`;
   }
 
-  /* ---------- Page 2 : localisation ---------- */
-  function vGeo() {
-    return `<section class="street-page">
-      <div class="sv-head"><h1>${esc(t("svT"))}</h1><p class="lead">${esc(t("svD"))}</p></div>
-      ${streetBlock()}
-      <div class="sv-side">
-        <h2>${ic("pin")} ${esc(t("svMalls"))}</h2>
-        <div id="svmalls" class="sv-list">${svMallRows()}</div>
-        ${locMsg === t("locFail") || svGps === "denied" || svGps === "off" ? `<div class="field city"><label for="city">${esc(t("cityPick"))}</label><select id="city" data-act="city"><option value="">—</option>${CITIES.map((c, i) => `<option value="${i}" ${S.cityI === i ? "selected" : ""}>${esc(c[0])}</option>`).join("")}</select></div>` : ""}
-        <div class="bar"><button class="btn ghost" data-act="goto" data-to="account">${esc(t("back"))}</button><button class="btn" data-act="goto" data-to="mall">${esc(t("next"))}</button></div>
-        <p class="note tiny">${esc(t("geoPriv"))}</p>
-      </div>
-    </section>`;
-  }
-
-  /* ---------- Carte GPS de la rue (street.js) ---------- */
-  let svGps = "wait", svInfo = null, svLastList = 0;
-  const svSpeed = () => S.needs.includes("wheel") ? 1.0 : (S.needs.includes("senior") || S.needs.includes("walk")) ? 0.9 : 1.3;
-  const SVM = { foot: ["walk", "modeFoot", "svWalk"], bike: ["bike", "modeBike", "svBikeT"], car: ["car", "modeCar", "svCarT"] };
-  const svMode = () => SVM[S.svMode] ? S.svMode : "foot";
-  const svMin = km_ => Math.max(1, Math.round(km_ * 1000 / ({ foot: svSpeed(), bike: 4.2, car: 7 }[svMode()]) / 60));
-  const indoorOk = id => WESTFIELD.includes(id);
-  const svTarget = () => { const id = S.screen === "nav" ? S.mall : S.svTarget; return id && MALLS[id] ? { id, name: MALLS[id].name, lat: MALLS[id].lat, lon: MALLS[id].lon } : null; };
-  function svMallRows() {
-    const tg = svTarget();
-    let ids = Object.keys(MALLS).sort((a, b) => S.me ? km(S.me, MALLS[a]) - km(S.me, MALLS[b]) : indoorOk(b) - indoorOk(a));
-    ids = [...new Set([...WESTFIELD, ...ids.slice(0, 6), ...(tg ? [tg.id] : [])])].sort((a, b) => S.me ? km(S.me, MALLS[a]) - km(S.me, MALLS[b]) : indoorOk(b) - indoorOk(a));
-    return ids.map(id => { const m = MALLS[id], d = S.me ? km(S.me, m) : null, on = tg && tg.id === id, max = { foot: 8, bike: 30, car: 900 }[svMode()];
-      return `<div class="sv-row ${on ? "sel" : ""}"><span class="mall-ic">${ic("pin")}</span><span class="mall-t"><b>${esc(m.name)}</b><small>${esc(m.city)}${d != null ? " · " + t("kmAway", { d: d < 10 ? d.toFixed(1) : Math.round(d) }) : ""}${d != null && d < max ? " · " + t(SVM[svMode()][2], { n: svMin(d) }) : ""}</small><span class="tag ${indoorOk(id) ? "ok" : ""}">${esc(t(indoorOk(id) ? "svIndoorYes" : "svIndoorNo"))}</span></span>
-        <button class="btn sm ${on ? "ghost" : ""}" data-act="${on ? "svStop" : "svGo"}" data-id="${id}" aria-pressed="${!!on}">${on ? esc(t("svStop")) : ic(SVM[svMode()][0]) + " " + esc(t("svGo"))}</button></div>`; }).join("");
-  }
-  function streetBlock() {
-    return `<div class="sv-modes" role="radiogroup" aria-label="${esc(t("svModeT"))}">${Object.keys(SVM).map(m => `<button role="radio" aria-checked="${svMode() === m}" class="${svMode() === m ? "on" : ""}" data-act="svMode" data-m="${m}">${ic(SVM[m][0])} ${esc(t(SVM[m][1]))}</button>`).join("")}<button data-act="svTransit">${ic("bus")} ${esc(t("modeTransit"))} ↗</button></div>
-    <div class="sv-wrap">
-      <div id="sv" class="sv-map" role="region" aria-label="${esc(t("svMap"))}"><div class="sv-loading">${ic("globe")}<p>${esc(t("svLoading"))}</p></div></div>
-      <div id="svtop" class="sv-top" aria-live="polite" hidden></div>
-      <div class="sv-ctl">
-        <button class="icb" data-act="svRecenter" aria-label="${esc(t("svRecenter"))}" title="${esc(t("svRecenter"))}">${ic("target")}</button>
-        <button class="icb sv-3d" data-act="sv3d" aria-label="${esc(t("sv3d"))}" title="${esc(t("sv3d"))}"><b id="sv3dl">${S.sv2d ? "2D" : "3D"}</b></button>
-        <button class="icb" data-act="svCompass" aria-label="${esc(t("svCompass"))}" title="${esc(t("svCompass"))}">${ic("compass")}</button>
-      </div>
-      <div id="svbot" class="sv-bot" role="status"><p class="sv-gps">${esc(t("svGpsWait"))}</p></div>
-    </div>
-    <p class="note tiny">${esc(t("svNote"))}</p>`;
-  }
-  const KIND_IC = { left: "tl", "slight left": "tl", "sharp left": "tl", right: "tr", "slight right": "tr", "sharp right": "tr", uturn: "back", arrive: "pin" };
-  function svPaint(i) {
-    svInfo = i; svGps = i.gps;
-    const top = $("#svtop"), bot = $("#svbot"); if (!top || !bot) return;
-    const rc = $("[data-act=svRecenter]"); if (rc) rc.classList.toggle("on", !i.follow);
-    const l3 = $("#sv3dl"); if (l3) l3.textContent = i.is3d ? "3D" : "2D";
-    const cp = $("[data-act=svCompass]"); if (cp) cp.classList.toggle("on", !!i.compass);
-    if (i.arrived && i.target) {
-      top.hidden = false; top.className = "sv-top done";
-      top.innerHTML = `<span class="sv-turn">${ic("check")}</span><div><p class="big">${esc(t("svArrived", { m: i.target.name }))}</p>${indoorOk(i.target.id) ? `<button class="btn sm" data-act="svIndoor">${esc(t("svIndoor"))}</button>` : `<small>${esc(t("svNoIndoor"))}</small>`}</div>`;
-    } else if (i.route) {
-      top.hidden = false; top.className = "sv-top";
-      top.innerHTML = `<span class="sv-turn">${ic(KIND_IC[i.route.kind] || "up")}</span><div><p class="big">${esc(i.route.text)}</p>${i.route.straight ? `<small>${esc(t("svStraight"))}</small>` : ""}</div>`;
-    } else if (i.routing) { top.hidden = false; top.className = "sv-top"; top.innerHTML = `<span class="sv-turn">${ic("route")}</span><div><p class="big">${esc(t("svRouting"))}</p></div>`; }
-    else top.hidden = true;
-    const gpsTxt = i.gps === "ok" ? t("svGpsOk", { m: i.me && i.me.acc ? Math.round(i.me.acc) : "?" }) : i.gps === "denied" ? t("svGpsDenied") : i.gps === "off" ? t("svGpsOff") : t("svGpsWait");
-    let html = `<p class="sv-gps ${i.gps === "ok" ? "ok" : i.gps === "wait" ? "" : "warn"}"><i></i>${esc(i.sim ? t("svSimOn") : gpsTxt)}</p>`;
-    if (i.route && !i.arrived) {
-      const min = Math.max(1, Math.round(i.mode !== "foot" && i.route.remS ? i.route.remS / 60 : i.route.rem / svSpeed() / 60));
-      html += `<div class="sv-eta"><b>${esc(min >= 60 ? Math.floor(min / 60) + " h " + String(min % 60).padStart(2, "0") : min + " min")}</b><span>${esc(i.route.remTxt)} · ${esc(i.target.name)}</span></div>`;
-      html += `<div class="sv-acts"><button class="btn sm ${i.sim ? "ghost" : ""}" data-act="${i.sim ? "svSimStop" : "svSim"}">${ic(i.sim ? "x" : SVM[i.mode] ? SVM[i.mode][0] : "walk")} ${esc(i.sim ? t("svSimStop") : t("svSim"))}</button>${S.screen === "geo" ? `<button class="btn sm ghost" data-act="svStop">${esc(t("svStop"))}</button>` : ""}</div>`;
-    } else if (!i.target && i.ready) html += `<p class="sv-hint">${esc(t("svPick"))}</p>`;
-    if (i.far && i.target && !i.arrived) html += `<p class="sv-hint">${esc(t("svFar"))} <a class="link" href="https://www.google.com/maps/dir/?api=1&amp;destination=${i.target.lat},${i.target.lon}&amp;travelmode=transit" target="_blank" rel="noopener">${esc(t("svTransit"))} ↗</a></p>`;
-    bot.innerHTML = html;
-  }
-  function mountStreet() {
-    const el = $("#sv"); if (!el || typeof WM_STREET === "undefined") return;
-    WM_STREET.mount(el, {
-      lang: S.lang, me: S.me, mode: svMode(), center: S.me || { lat: MALLS[S.mall].lat, lon: MALLS[S.mall].lon }, is3d: !S.sv2d, target: svTarget(),
-      malls: (S.screen === "nav" ? WESTFIELD : Object.keys(MALLS)).map(id => ({ id, name: MALLS[id].name, lat: MALLS[id].lat, lon: MALLS[id].lon, lite: !indoorOk(id) })),
-      speak: txt => speak(txt), buzz,
-      onInfo: svPaint,
-      onPos: (lat, lon) => { S.me = { lat, lon }; S.meSrc = "gps"; locMsg = "";
-        if (Date.now() - svLastList > 8000) { svLastList = Date.now(); save(); const r = $("#svmalls"); if (r) r.innerHTML = svMallRows(); } },
-      onPick: id => svGo(id),
-      onArrive: () => buzz(),
-      onError: kind => { const m = $("#sv"); if (m) m.innerHTML = `<div class="osm-fail">${ic("globe")}<p>${esc(t(kind === "webgl" ? "svFailGl" : "svFail"))}</p>${svTarget() ? `<a class="btn sm" href="https://www.google.com/maps/dir/?api=1&amp;destination=${svTarget().lat},${svTarget().lon}&amp;travelmode=walking" target="_blank" rel="noopener">${esc(t("svGmaps"))} ↗</a>` : ""}</div>`; }
-    });
-  }
-  function svGo(id) {
-    if (S.screen === "nav") { if (id !== S.mall) return; }
-    else { S.svTarget = id; if (!S.stops.length && indoorOk(id)) setMall(id); }
-    save(); WM_STREET.setTarget(svTarget());
-    const r = $("#svmalls"); if (r) r.innerHTML = svMallRows();
-  }
-
-  function miniMap() {
-    return `<svg viewBox="0 0 320 220"><rect x="6" y="6" width="308" height="208" rx="26" fill="#3A2A82"/>
-      <path d="M40 110H280M90 40V180M230 40V180" stroke="#4B3A99" stroke-width="22" stroke-linecap="round"/>
-      ${[[30, 50], [110, 50], [30, 140], [110, 140], [170, 50], [250, 50], [170, 140], [250, 140]].map(([x, y], i) => `<rect x="${x}" y="${y}" width="46" height="34" rx="8" fill="${i === 6 ? "#B9A3F7" : "#FBFAFE"}" opacity="${i === 6 ? 1 : .9}"/>`).join("")}
-      <path class="route" d="M40 110H230V150H216" fill="none" stroke="#B9A3F7" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-      <circle cx="40" cy="110" r="9" fill="#FBFAFE"/><circle cx="40" cy="110" r="4" fill="#6D3FD8"/></svg>`;
-  }
-
-  /* ---------- Étape 1 : compte ---------- */
-  let accErr = {};
-  const LANGS = [["fr", "Français"], ["en", "English"], ["es", "Español"], ["de", "Deutsch"], ["ar", "العربية"], ["ja", "日本語"]];
-  function prefsBlock() {
-    return `<div class="field"><span class="lbl">${esc(t("size"))}</span><div class="seg" role="group" aria-label="${esc(t("size"))}">${T().sizes.map((z, i) => `<button type="button" data-act="size" data-i="${i}" aria-pressed="${S.size === i}">${esc(z)}</button>`).join("")}</div></div>
-      <div class="toggles">${["voice", "vibrate", "contrast"].map(k => `<label class="tog"><span>${esc(t(k))}</span><input type="checkbox" class="sw" data-act="disp" data-k="${k}" ${S[k] ? "checked" : ""}></label>`).join("")}</div>`;
-  }
-  function needsBlock() {
-    return `<div class="opts"><label class="opt"><input type="checkbox" data-act="none" ${S.none ? "checked" : ""}><span><b>${esc(t("none"))}</b><small>${esc(t("noneD"))}</small></span></label>
-      ${["wheel", "blind", "deaf", "senior", "walk"].map(k => `<label class="opt"><input type="checkbox" data-act="need" data-k="${k}" ${S.needs.includes(k) ? "checked" : ""}><span><b>${esc(t(k))}</b><small>${esc(t(k + "D"))}</small></span></label>`).join("")}</div>`;
-  }
-  function accFields() {
-    return `<div class="field"><label for="first">${esc(t("first"))}</label><input id="first" autocomplete="given-name" value="${esc(S.acc.first)}" aria-describedby="eFirst" aria-invalid="${!!accErr.first}"><p class="err" id="eFirst" role="alert">${esc(accErr.first || "")}</p></div>
-      <div class="field"><label for="email">${esc(t("email"))} <small>(${esc(t("emailOpt"))})</small></label><input id="email" type="email" autocomplete="email" value="${esc(S.acc.email)}" aria-describedby="eEmail" aria-invalid="${!!accErr.email}"><p class="err" id="eEmail" role="alert">${esc(accErr.email || "")}</p></div>
-      <div class="field"><label for="age">${esc(t("age"))}</label><select id="age" data-act="age">${T().ages.map((a, i) => `<option value="${i}" ${S.acc.age === i ? "selected" : ""}>${esc(a)}</option>`).join("")}</select></div>`;
-  }
+  /* ---------- Compte ---------- */
+  let accErr = {}, accMsg = "", resetSure = false;
+  const NEEDS = ["wheel", "walk", "lowvision", "blind", "deaf", "simple"];
   function vAccount() {
+    const ages = ["child", "teen", "adult", "senior", "na"];
     return `<h1>${esc(t("accT"))}</h1><p class="lead">${esc(t("accD"))}</p>
     <form id="accForm" class="cols" novalidate>
       <div class="col-main">
-        <section class="panel"><h2>${ic("globe")} ${esc(t("langT"))}</h2><div class="langs" role="radiogroup" aria-label="${esc(t("langT"))}">${LANGS.map(([c, n]) => { const ok = !!WM_I18N[c]; return `<button type="button" role="radio" class="langb ${S.lang === c ? "on" : ""}" aria-checked="${S.lang === c}" ${ok ? `data-act="setLang" data-l="${c}"` : "disabled"}><b>${c.toUpperCase()}</b><span>${esc(n)}${ok ? "" : `<small>${esc(t("soon"))}</small>`}</span></button>`; }).join("")}</div></section>
-        <section class="panel"><h2>${ic("pin")} ${esc(t("accT"))}</h2>${accFields()}<p class="note tiny">${esc(t("localNote"))}</p></section>
+        <section class="panel"><h2>${ic("user")} ${esc(t("profile"))}</h2>
+          <div class="field"><label for="first">${esc(t("first"))}</label><input id="first" autocomplete="given-name" value="${esc(S.acc.first)}" aria-describedby="eFirst" aria-invalid="${!!accErr.first}"><p class="err" id="eFirst" role="alert">${esc(accErr.first || "")}</p></div>
+          <div class="field"><label for="email">${esc(t("email"))} <small>(${esc(t("optional"))})</small></label><input id="email" type="email" autocomplete="email" value="${esc(S.acc.email)}" aria-describedby="eEmail" aria-invalid="${!!accErr.email}"><p class="err" id="eEmail" role="alert">${esc(accErr.email || "")}</p></div>
+          <fieldset class="field"><legend>${esc(t("ageT"))}</legend><div class="seg wrap">${ages.map(a => `<label class="segopt"><input type="radio" name="age" value="${a}" data-act="age" ${S.acc.age === a ? "checked" : ""}><span>${esc(t("age_" + a))}</span></label>`).join("")}</div><p class="note tiny">${esc(t("ageNote"))}</p></fieldset>
+          <div class="field"><label for="plang">${esc(t("langT"))}</label><select id="plang" data-act="langSel">${[["fr", "Français"], ["en", "English"], ["es", "Español"]].map(([v, l]) => `<option value="${v}" ${S.lang === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+          <p class="note tiny">${esc(t("localNote"))}</p>
+        </section>
       </div>
-      <aside class="col-side"><section class="panel"><h2>${ic("access")} ${esc(t("s4"))}</h2>${needsBlock()}<p class="sub">${esc(t("display"))}</p>${prefsBlock()}</section></aside>
+      <aside class="col-side">
+        <section class="panel"><h2>${ic("access")} ${esc(t("accessT"))}</h2>
+          <div class="opts">${NEEDS.map(k => `<label class="opt"><input type="checkbox" data-act="need" data-k="${k}" ${S.needs.includes(k) ? "checked" : ""}><span><b>${esc(t("n_" + k))}</b><small>${esc(t("n_" + k + "D"))}</small></span></label>`).join("")}</div>
+          <p class="sub">${esc(t("display"))}</p>
+          <div class="field"><span class="lbl">${esc(t("size"))}</span><div class="seg" role="group" aria-label="${esc(t("size"))}">${t("sizes").split("|").map((z, i) => `<button type="button" data-act="size" data-i="${i}" aria-pressed="${S.size === i}">${esc(z)}</button>`).join("")}</div></div>
+          <div class="toggles">${["voice", "vibrate", "contrast", "simple"].map(k => `<label class="tog"><span>${esc(t(k))}</span><input type="checkbox" class="sw" data-act="disp" data-k="${k}" ${S[k] ? "checked" : ""}></label>`).join("")}</div>
+        </section>
+        <section class="panel"><h2>${ic("car")} ${esc(t("carT"))}</h2><div class="field"><label for="car">${esc(t("carL"))}</label><input id="car" value="${esc(S.car)}" placeholder="${esc(t("carPh"))}"></div></section>
+        <button class="btn ghost sm" type="button" data-act="resetAll">${esc(resetSure ? t("sure") : t("resetAll"))}</button>
+      </aside>
     </form>
-    <div class="bar sticky"><button class="btn ghost" data-act="home">${esc(t("back"))}</button><button class="btn" type="submit" form="accForm">${esc(t("next"))}</button></div>`;
+    <div class="bar sticky">${accMsg ? `<span class="okmsg" role="status">${ic("check")} ${esc(accMsg)}</span>` : ""}<button class="btn" type="submit" form="accForm">${esc(t("saveNext"))}</button></div>`;
   }
-  function readAcc() { const f = $("#first"), e = $("#email"); if (f) S.acc.first = f.value.trim(); if (e) S.acc.email = e.value.trim(); }
-  function validAcc() {
-    readAcc(); accErr = {};
-    if (!S.acc.first) accErr.first = t("errFirst");
-    if (S.acc.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(S.acc.email)) accErr.email = t("errEmail");
-    return !accErr.first && !accErr.email;
-  }
+  function readAcc() { const f = $("#first"), e = $("#email"), c = $("#car"); if (f) S.acc.first = f.value.trim(); if (e) S.acc.email = e.value.trim(); if (c) S.car = c.value.trim(); }
+  function validAcc() { readAcc(); accErr = {}; if (S.acc.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(S.acc.email)) accErr.email = t("errEmail"); return !accErr.email; }
 
-  /* ---------- Étape 2 : centre ---------- */
-  let locMsg = "";
-  const km = (a, m) => { const r = x => x * Math.PI / 180, dl = r(m.lat - a.lat), dn = r(m.lon - a.lon); const h = Math.sin(dl / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(m.lat)) * Math.sin(dn / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
-  function storesByLevel(id) {
-    const m = WM.getMall(id); const groups = {};
-    m.stores.forEach(s => { const k = s.known ? String(s.f) : "?"; (groups[k] = groups[k] || []).push(s); });
-    const keys = Object.keys(groups).sort((a, b) => a === "?" ? 1 : b === "?" ? -1 : b - a);
-    return keys.map(k => `<div class="lvl"><h3>${k === "?" ? esc(t("lvlNA")) : floorLabel(k)} <small>(${groups[k].length})</small></h3><ul>${groups[k].sort((a, b) => a.name.localeCompare(b.name, "fr")).map(s => `<li><span class="mini" style="--c:${CATS[s.cat].color}"></span><b>${esc(s.name)}</b><small>${esc(catLabel(s.cat))}${s.zone ? " · Zone " + esc(s.zone) : ""}</small></li>`).join("")}</ul></div>`).join("");
-  }
-  function mallRows() {
+  /* ---------- Centre : choix et plan intérieur ---------- */
+  const FEATURED = ["forum", "oparinor", "quatre", "lpd", "tdp"];
+  function mallList() {
     const q = WM.norm(S.mq);
-    const ids = WESTFIELD.filter(id => !q || WM.norm(MALLS[id].name + " " + MALLS[id].city + " " + MALLS[id].stores.map(s => s[0]).join(" ")).includes(q));
-    ids.sort((a, b) => S.me ? km(S.me, MALLS[a]) - km(S.me, MALLS[b]) : (MALLS[b].stores.length > 0) - (MALLS[a].stores.length > 0));
-    return ids.map(id => { const m = MALLS[id]; const d = S.me ? km(S.me, m) : null; const real = m.stores.length > 0;
-      return `<article class="mallbox ${S.mall === id ? "sel" : ""}"><button class="mallc ${S.mall === id ? "sel" : ""}" data-act="pickMall" data-id="${id}" aria-pressed="${S.mall === id}">
-        <span class="mall-ic">${ic("pin")}</span><span class="mall-t"><b>${esc(m.name)}</b><small>${esc(m.city)} · ${t("nStores", { n: m.stores.length })} · ${m.floors.length} ${esc(t("levels"))}${d != null ? " · " + t("kmAway", { d: d < 10 ? d.toFixed(1) : Math.round(d) }) : ""}</small></span><span class="tick">${S.mall === id ? ic("check") : ""}</span></button>
-        <details ${S.mall === id ? "open" : ""}><summary>${esc(t("allStores", { n: m.stores.length }))}</summary><div class="lvls">${storesByLevel(id)}</div></details></article>`; }).join("") || `<p class="empty">${esc(t("noRes"))}</p>`;
+    let ids = Object.keys(MALLS).filter(id => !q || WM.norm(MALLS[id].name + " " + MALLS[id].city).includes(q));
+    ids.sort((a, b) => S.me ? km(S.me, MALLS[a]) - km(S.me, MALLS[b]) : (FEATURED.indexOf(a) < 0 ? 99 : FEATURED.indexOf(a)) - (FEATURED.indexOf(b) < 0 ? 99 : FEATURED.indexOf(b)));
+    if (!q) ids = ids.slice(0, 8);
+    return ids.map(id => { const m = MALLS[id], d = S.me ? km(S.me, m) : null, on = id === S.mall;
+      return `<button class="mallc ${on ? "sel" : ""}" data-act="pickMall" data-id="${id}" aria-pressed="${on}"><span class="mall-ic">${ic("pin")}</span><span class="mall-t"><b>${esc(m.name)}</b><small>${esc(m.city)}${d != null ? " · " + t("kmAway", { d: kmTxt(d) }) : ""}${m.stores.length ? " · " + t("nOfficial", { n: m.stores.length }) : ""}</small></span>${on ? ic("check") : ""}</button>`; }).join("") || `<p class="empty">${esc(t("noRes"))}</p>`;
   }
   function vMall() {
-    return `<h1>${esc(t("mallT"))}</h1><p class="lead">${esc(t("mallD"))}</p>
-      <div class="mall-tools"><label class="sbar small mq">${ic("search")}<input id="mq" value="${esc(S.mq)}" placeholder="${esc(t("mallSearch"))}" aria-label="${esc(t("mallSearch"))}"></label>
-      <button class="btn ghost" data-act="locate">${ic("target")} ${esc(t("near"))}</button></div>
-      ${locMsg ? `<p class="note" role="status">${esc(locMsg)}</p>` : ""}
-      <div class="malls" id="mrows">${mallRows()}</div>
-      <div class="bar sticky"><button class="btn ghost" data-act="goto" data-to="geo">${esc(t("back"))}</button><button class="btn" data-act="goto" data-to="needs">${esc(t("next"))}</button></div>`;
+    return `<div class="split">
+      <section class="mapcol"><div class="maphead"><h1>${esc(mallInfo().name)}</h1><span class="sub">${esc(mallInfo().city)}</span></div>${indoorBox("imap")}</section>
+      <aside class="sidecol">
+        <details class="panel" ${window.innerWidth > 900 ? "open" : ""}><summary>${ic("pin")} ${esc(t("changeMall"))}</summary>
+          <div class="mall-tools"><label class="sbar small mq">${ic("search")}<input id="mq" value="${esc(S.mq)}" placeholder="${esc(t("mallSearch"))}" aria-label="${esc(t("mallSearch"))}"></label><button class="btn ghost sm" data-act="locate">${ic("target")} ${esc(t("near"))}</button></div>
+          <div class="malls" id="mrows">${mallList()}</div></details>
+        <section class="panel" id="qual">${qualityCard()}</section>
+        <div class="bar"><button class="btn" data-act="goto" data-to="needs">${ic("search")} ${esc(t("toNeeds"))}</button></div>
+      </aside></div>`;
   }
-  function setMall(id) { if (S.mall !== id) { S.mall = id; S.stops = []; S.start = { type: "entry" }; S.items = {}; S.exp = []; S.mapFloor = null; PLAN = null; } }
-  function locate() {
-    locMsg = t("locating"); render();
-    const fail = () => { locMsg = t("locFail"); render(); };
-    try {
-      if (!navigator.geolocation) return fail();
-      navigator.geolocation.getCurrentPosition(p => {
-        S.me = { lat: p.coords.latitude, lon: p.coords.longitude }; S.meSrc = "gps";
-        const best = WESTFIELD.slice().sort((a, b) => km(S.me, MALLS[a]) - km(S.me, MALLS[b]))[0];
-        setMall(best); locMsg = t("locOk", { m: MALLS[best].name, d: km(S.me, MALLS[best]).toFixed(1) }); render();
-      }, fail, { timeout: 8000, maximumAge: 600000 });
-    } catch (e) { fail(); }
+  function qualityCard() {
+    if (MODEL_ERR) return `<h2>${ic("info")} ${esc(t("dataT"))}</h2><p class="note warn">${esc(t("osmFail"))}</p><button class="btn sm" data-act="reloadOsm">${ic("refresh")} ${esc(t("retry"))}</button>`;
+    const q = quality(); if (!q) return `<h2>${ic("info")} ${esc(t("dataT"))}</h2><p class="sub">${esc(t("loadingPlan"))}</p>`;
+    const off = q.off;
+    return `<h2>${ic("info")} ${esc(t("dataT"))}</h2>
+      <p class="note ${q.indoor ? "ok" : "warn"}">${esc(q.indoor ? t("qIndoor", { n: q.levels.length }) : q.outline ? t("qOutline") : t("qNone"))}</p>
+      <ul class="qlist"><li><b>${q.levels.length}</b> ${esc(t("qLevels"))}${q.levels.length ? ` (${q.levels.join(", ")})` : ""}</li><li><b>${q.walk}</b> ${esc(t("qWalk"))}</li><li><b>${q.withPos}</b> ${esc(t("qShops"))}</li><li><b>${q.esc}</b> ${esc(t("qEsc"))} · <b>${q.elev}</b> ${esc(t("qElev"))} · <b>${q.stairs}</b> ${esc(t("qStairs"))}</li><li><b>${q.wc}</b> ${esc(t("qWc"))} · <b>${q.ent}</b> ${esc(t("qEnt"))}</li></ul>
+      ${off.length ? `<details><summary>${esc(t("qMissing", { n: off.length }))}</summary><p class="sub">${esc(t("qMissingD"))}</p><p class="tiny">${off.map(s => esc(s.name) + (s.offLevel != null ? ` (${esc(lvl(s.offLevel))})` : "")).join(" · ")}</p></details>` : ""}
+      <p class="tiny">${esc(t("qSrc", { d: new Date(q.date).toLocaleDateString(S.lang) }))} ${MODEL.cached ? esc(t("qCached")) : ""} <button class="linkbtn" data-act="reloadOsm">${esc(t("qRefresh"))}</button></p>
+      <p class="tiny"><a class="link" href="https://www.openstreetmap.org/#map=19/${mallInfo().lat}/${mallInfo().lon}" target="_blank" rel="noopener">${esc(t("qContribute"))} ↗</a> · <a class="link" href="qr.html?mall=${encodeURIComponent(S.mall)}" target="_blank" rel="noopener">${ic("print")} ${esc(t("qPrint"))}</a></p>`;
   }
+  function indoorBox(id) {
+    return `<div class="imap-wrap"><div class="floors" id="${id}-floors" role="tablist" aria-label="${esc(t("floorsL"))}"></div>
+      <div id="${id}" class="imap" role="region" aria-label="${esc(t("indoorMap"))}"><div class="sv-loading">${ic("layers")}<p>${esc(t("loadingPlan"))}</p></div></div>
+      <div class="map-ctl"><button class="icb" data-act="imZin" aria-label="${esc(t("zoomIn"))}">${ic("plus")}</button><button class="icb" data-act="imZout" aria-label="${esc(t("zoomOut"))}">${ic("minus")}</button><button class="icb" data-act="imFit" aria-label="${esc(t("fitAll"))}">${ic("target")}</button></div>
+      <div id="sheet" class="sheet" hidden></div>
+      <div class="legend" aria-hidden="true"><span><i class="lg-walk"></i>${esc(t("lgWalk"))}</span><span><i class="lg-room"></i>${esc(t("lgShop"))}</span><span><b class="lg-c">A</b>${esc(t("lgLift"))}</span><span><i class="lg-esc"></i>${esc(t("lgEsc"))}</span><span><b class="lg-c">WC</b>${esc(t("lgWc"))}</span><span><b class="lg-c">↦</b>${esc(t("lgEnt"))}</span></div>
+      <p class="note tiny">${esc(t("osmCredit"))}</p></div>`;
+  }
+  function mountIndoor(id, extra) {
+    const box = $("#" + id); if (!box) return Promise.resolve(null);
+    const scr = S.screen;
+    return ensureModel().then(model => {
+      if (S.screen !== scr || !$("#" + id)) return null;
+      if (!model.feats.length) { box.innerHTML = `<div class="osm-fail">${ic("layers")}<p>${esc(t("qNone"))}</p></div>`; return null; }
+      const level0 = extra && extra.level != null ? extra.level : (model.levels.includes(0) ? 0 : model.levels[model.levels.length - 1] ?? 0);
+      IM = WM_IMAP.mount(box, { model, level: level0, colors: COLORS, label: t("indoorMap") + " · " + mallInfo().name, t: (k, o) => t(k, o),
+        onPick: f => openSheet(f), onTapEmpty: () => closeSheet(), onTapPoint: p => onMapPos(p), ...(extra || {}) });
+      drawFloors(id);
+      const ql = $("#qual"); if (ql) ql.innerHTML = qualityCard();
+      return IM;
+    }).catch(() => { const b = $("#" + id); if (b) b.innerHTML = `<div class="osm-fail">${ic("layers")}<p>${esc(t("osmFail"))}</p><button class="btn sm" data-act="reloadOsm">${ic("refresh")} ${esc(t("retry"))}</button></div>`; const ql = $("#qual"); if (ql) ql.innerHTML = qualityCard(); return null; });
+  }
+  function drawFloors(id) {
+    const el = $("#" + id + "-floors"); if (!el || !MODEL || !IM) return;
+    const lv = [...MODEL.levels].sort((a, b) => b - a), cur = IM.level, rt = PLANV && PLANV.legs ? new Set(PLANV.legs.flatMap(L => L.route ? L.route.legs.filter(x => x.pts).map(x => x.l) : [])) : new Set();
+    el.innerHTML = lv.length > 1 ? lv.map(l => `<button role="tab" data-act="floor" data-l="${l}" aria-selected="${l === cur}" class="${l === cur ? "on" : ""} ${rt.has(l) ? "has" : ""}" aria-label="${esc(lvl(l))}">${String(l).replace(".", ",")}</button>`).join("") : "";
+  }
+  function openSheet(f) {
+    const s = STORES.find(x => x.id === f.id) || (f.n ? { id: f.id, name: f.n, cat: f.c || "services", levels: f.l, pos: null, feat: f, oh: f.oh, web: f.web, tel: f.tel, wc: f.wc } : null);
+    const el = $("#sheet"); if (!el) return;
+    if (!s) { const label = { elev: t("lgLift"), wc: t("lgWc"), ent: t("lgEnt"), info: SERVICES.info[S.lang], atm: SERVICES.atm[S.lang], park: SERVICES.parking[S.lang] }[f.k] || f.n || ""; if (!label) return closeSheet(); el.innerHTML = `<div class="sheet-h"><b>${esc(label)}${f.n && f.n !== label ? " · " + esc(f.n) : ""}</b><button class="icb sm" data-act="closeSheet" aria-label="${esc(t("close"))}">${ic("x")}</button></div><p class="sub">${esc((f.l || []).map(lvl).join(", "))}${f.wc ? " · " + esc(t("wc_" + f.wc) || "") : ""}</p>${S.screen === "plan" ? `<button class="btn sm" data-act="hereAt" data-id="${esc(f.id)}">${ic("hand")} ${esc(t("iAmHere"))}</button>` : ""}`; el.hidden = false; IM.select(f); return; }
+    const st = { type: "store", id: s.id, name: s.name };
+    el.innerHTML = `<div class="sheet-h"><span class="dot" style="--c:${(CATS[s.cat] || CATS.autre).color}">${esc(s.name.charAt(0))}</span><div><b>${esc(s.name)}</b><small>${esc(catLabel(s.cat))} · ${s.levels ? esc(s.levels.map(lvl).join(", ")) : esc(t("lvlNA"))}</small></div><button class="icb sm" data-act="closeSheet" aria-label="${esc(t("close"))}">${ic("x")}</button></div>
+      ${s.oh ? `<p class="tiny">${ic("clock")} ${esc(s.oh)}</p>` : ""}${s.wc ? `<p class="tiny">${ic("access")} ${esc(t("wc_" + s.wc))}</p>` : ""}${s.tel ? `<p class="tiny"><a class="link" href="tel:${esc(s.tel.replace(/\s/g, ""))}">${esc(s.tel)}</a></p>` : ""}${s.web ? `<p class="tiny"><a class="link" href="${esc(s.web)}" target="_blank" rel="noopener">${esc(t("website"))} ↗</a></p>` : ""}
+      <div class="sheet-a"><button class="btn sm ${hasStop(st) ? "ghost" : ""}" data-act="toggleStop" data-type="store" data-id="${esc(s.id)}" aria-pressed="${hasStop(st)}">${hasStop(st) ? ic("check") + " " + esc(t("added")) : ic("plus") + " " + esc(t("add"))}</button><button class="btn sm" data-act="guideTo" data-id="${esc(s.id)}">${ic("route")} ${esc(t("guideMe"))}</button>${S.screen === "plan" ? `<button class="btn sm ghost" data-act="hereAt" data-id="${esc(s.id)}">${ic("hand")} ${esc(t("iAmHere"))}</button>` : ""}</div>`;
+    el.hidden = false; IM && s.feat && IM.select(s.feat);
+  }
+  function closeSheet() { const el = $("#sheet"); if (el) el.hidden = true; if (IM) IM.select(null); }
+  function mountMall() { mountIndoor("imap"); }
 
-  /* ---------- Étape 3 : besoins ---------- */
-  const POPULAR = { fr: ["Nike Air Max", "Pantalon", "Parfum", "iPhone", "Toilettes", "Restaurant", "Pharmacie", "Console"], en: ["Nike Air Max", "Trousers", "Perfume", "iPhone", "Toilets", "Food court", "Pharmacy", "Console"], es: ["Nike Air Max", "Pantalón", "Perfume", "iPhone", "Aseos", "Restaurante", "Farmacia", "Consola"] };
-  const hasStop = st => S.stops.some(x => x.type === st.type && (x.name || x.kind) === (st.name || st.kind));
-  function stopLabel(st) { return st.type === "store" ? st.name : SERVICES[st.kind][S.lang]; }
+  /* ---------- Besoins : recherche + plan ---------- */
+  const POPULAR = { fr: ["Nike Air Max", "Pantalon", "Parfum", "iPhone", "Toilettes", "Restaurant", "Pharmacie", "Console"], en: ["Nike Air Max", "Trousers", "Perfume", "iPhone", "Toilets", "Restaurant", "Pharmacy", "Console"], es: ["Nike Air Max", "Pantalón", "Perfume", "iPhone", "Aseos", "Restaurante", "Farmacia", "Consola"] };
+  const hasStop = st => S.stops.some(x => x.type === st.type && (st.type === "store" ? x.id === st.id : x.kind === st.kind));
+  const stopLabel = st => st.type === "store" ? st.name : SERVICES[st.kind][S.lang];
+  let lastRes = null;
   function results() {
-    const r = WM.search(mall(), S.q, S.lang);
     if (!S.q.trim()) return "";
+    const r = WM.search(STORES, MODEL, S.q); lastRes = r;
     const why = w => w.map(x => { const [k, v] = x.split(":"); return k === "brand" ? t("whyBrand", { b: BRANDS[v].label }) : k === "tag" ? t("whyTag", { w: v }) : t("whyCat", { c: catLabel(v) }); }).join(" · ");
     let h = "";
-    r.services.forEach(k => { const st = { type: "svc", kind: k }; if (k === "lift") return; h += `<div class="res svc"><span class="dot">${esc(SERVICES[k].glyph)}</span><span class="res-t"><b>${esc(SERVICES[k][S.lang])}</b><small>${t("svcFound")}</small></span><button class="btn sm ${hasStop(st) ? "ghost" : ""}" data-act="toggleStop" data-type="svc" data-k="${k}">${hasStop(st) ? ic("check") + " " + t("added") : t("addSvc")}</button></div>`; });
+    r.services.forEach(k => { if (!SERVICES[k]) return; const n = WM.services(MODEL, k).length, st = { type: "svc", kind: k }; h += `<div class="res svc"><span class="dot">${esc(SERVICES[k].glyph)}</span><span class="res-t"><b>${esc(SERVICES[k][S.lang])}</b><small>${n ? esc(t("svcFound", { n })) : esc(t("svcNone"))}</small></span>${n ? `<button class="btn sm ${hasStop(st) ? "ghost" : ""}" data-act="toggleStop" data-type="svc" data-k="${k}" aria-pressed="${hasStop(st)}">${hasStop(st) ? ic("check") + " " + esc(t("added")) : esc(t("addSvc"))}</button>` : ""}</div>`; });
     if (r.brands.length) h += `<p class="note">${esc(t("brandNote"))}</p>`;
-    if (r.stores.length) h += `<p class="count">${t("nRes", { n: r.stores.length })}</p>` + r.stores.slice(0, 24).map(({ s, why: w }) => { const st = { type: "store", name: s.name }; return `<div class="res"><span class="dot" style="--c:${CATS[s.cat].color}">${esc(s.name[0])}</span><span class="res-t"><b>${esc(s.name)}</b><small>${esc(catLabel(s.cat))} · ${s.known ? floorLabel(s.f) + " · Zone " + esc(s.zone) : esc(t("lvlNA"))}</small>${w.length ? `<small class="why">${esc(why(w))}</small>` : ""}${s.known ? "" : `<small>${esc(t("askInfo"))}</small>`}</span>${s.known ? `<button class="btn sm ${hasStop(st) ? "ghost" : ""}" data-act="toggleStop" data-type="store" data-k="${esc(s.name)}" aria-pressed="${hasStop(st)}">${hasStop(st) ? ic("check") + " " + t("added") : t("add")}</button>` : ""}</div>`; }).join("");
+    if (r.stores.length) h += `<p class="count">${esc(t("nRes", { n: r.stores.length }))}</p>` + r.stores.slice(0, 30).map(({ s, why: w }) => { const st = { type: "store", id: s.id }; return `<div class="res"><span class="dot" style="--c:${(CATS[s.cat] || CATS.autre).color}">${esc(s.name.charAt(0))}</span><span class="res-t"><b>${esc(s.name)}</b><small>${esc(catLabel(s.cat))} · ${s.levels ? esc(s.levels.map(lvl).join(", ")) : s.offLevel != null ? esc(lvl(s.offLevel)) : esc(t("lvlNA"))}</small>${w.length ? `<small class="why">${esc(why(w))}</small>` : ""}${s.pos ? "" : `<small class="warnt">${esc(t("notMapped"))}</small>`}</span><span class="res-a">${s.pos ? `<button class="icb sm" data-act="locate1" data-id="${esc(s.id)}" aria-label="${esc(t("showOnMap", { n: s.name }))}">${ic("pin")}</button><button class="btn sm ${hasStop(st) ? "ghost" : ""}" data-act="toggleStop" data-type="store" data-id="${esc(s.id)}" aria-pressed="${hasStop(st)}">${hasStop(st) ? ic("check") : ic("plus")}<span class="sr">${esc(hasStop(st) ? t("added") : t("add"))} ${esc(s.name)}</span></button>` : ""}</span></div>`; }).join("");
     if (!r.stores.length && !r.services.length) h += `<p class="empty">${esc(t("noRes"))}</p>`;
     return h;
   }
-  function vNeeds() {
-    const m = mall();
-    if (!hasStores()) return `<h1>${esc(t("needsT"))}</h1><p class="note warn">${esc(m.name)} : ${esc(t("noShopsYet"))}</p><div class="bar"><button class="btn" data-act="goto" data-to="mall">${esc(t("back"))}</button></div>`;
-    const needKeys = ["wheel", "blind", "deaf", "senior", "walk"];
-    return `<h1>${esc(t("needsT"))}</h1>
-    ${hasPlan() ? "" : `<p class="note warn">${esc(t("noPlanYet"))}</p>`}
-    <div class="cols">
-    <div class="col-main">
-      <section class="panel"><h2>${ic("search")} ${esc(t("s1"))}</h2>
-        <form class="sbar" id="sform" role="search"><input id="q" autocomplete="off" value="${esc(S.q)}" placeholder="${esc(t("searchPh"))}" aria-label="${esc(t("searchPh"))}" aria-autocomplete="list" aria-controls="sugg"><button class="btn" type="submit">${esc(t("searchBtn"))}</button><ul id="sugg" class="sugg" role="listbox" hidden></ul></form>
-        <p class="sub">${esc(t("popular"))}</p><div class="chips">${POPULAR[S.lang].map(p => `<button class="chip" data-act="quick" data-q="${esc(p)}">${esc(p)}</button>`).join("")}</div>
-        <div id="results" aria-live="polite">${results()}</div>
-      </section>
-      ${hasPlan() ? `<section class="panel"><h2>${ic("pin")} ${esc(t("s2"))}</h2><div class="chips">${["wc", "food", "atm", "info"].map(k => { const st = { type: "svc", kind: k }; return `<button class="chip ${hasStop(st) ? "on" : ""}" aria-pressed="${hasStop(st)}" data-act="toggleStop" data-type="svc" data-k="${k}">${hasStop(st) ? ic("check") : ic("plus")} ${esc(SERVICES[k][S.lang])}</button>`; }).join("")}</div></section>` : ""}
-      <section class="panel"><h2>${ic("access")} ${esc(t("s4"))}</h2>
-        <div class="opts">
-          <label class="opt"><input type="checkbox" data-act="none" ${S.none ? "checked" : ""}><span><b>${esc(t("none"))}</b><small>${esc(t("noneD"))}</small></span></label>
-          ${needKeys.map(k => `<label class="opt"><input type="checkbox" data-act="need" data-k="${k}" ${S.needs.includes(k) ? "checked" : ""}><span><b>${esc(t(k))}</b><small>${esc(t(k + "D"))}</small></span></label>`).join("")}
-        </div>
-        <p class="sub">${esc(t("display"))}</p>
-        ${prefsBlock()}
-      </section>
-    </div>
-    <aside class="col-side">
-      <section class="panel"><h2>${ic("bag")} ${t("myStops", { n: S.stops.length })}</h2>
-        ${S.stops.length ? `<p class="sub">${esc(t("prioHint"))}</p><ol class="stops">${S.stops.map((st, i) => `<li><span class="st-n">${i + 1}</span><span class="st-t"><b>${esc(stopLabel(st))}</b>${st.type === "store" ? `<small>${floorLabel(m.stores.find(s => s.name === st.name)?.f)}</small><label class="spend">${esc(t("spend"))} <input type="number" min="0" step="1" inputmode="numeric" value="${Number(st.spend) || 0}" data-act="spend" data-i="${i}" aria-label="${esc(t("spend"))} ${esc(st.name)}"> €</label>` : `<small>${esc(t("s2"))}</small>`}</span>
-          <span class="st-a">${i > 0 ? `<button class="icb" data-act="up" data-i="${i}" aria-label="${esc(t("up"))}">${ic("up")}</button>` : ""}<button class="icb" data-act="rm" data-i="${i}" aria-label="${esc(t("remove"))} ${esc(stopLabel(st))}">${ic("x")}</button></span></li>`).join("")}</ol>` : `<p class="empty">${esc(t("noStops"))}</p>`}
-      </section>
-      <section class="panel"><h2>${ic("clock")} ${esc(t("s3"))}</h2>
-        <div class="field"><label for="time">${esc(t("time"))}</label><div class="range"><input id="time" type="range" min="15" max="240" step="5" value="${S.time}" data-act="num" data-k="time"><b id="timeV">${S.time} ${t("min")}</b></div></div>
-        <div class="grid2">
-          <div class="field"><label for="budget">${esc(t("budget"))} (€)</label><input id="budget" type="number" min="0" step="5" inputmode="numeric" value="${S.budget}" data-act="num" data-k="budget"></div>
-          <div class="field"><label for="maxStores">${esc(t("maxStores"))}</label><input id="maxStores" type="number" min="1" max="10" value="${S.maxStores}" data-act="num" data-k="maxStores"></div>
-          <div class="field"><label for="visit">${esc(t("visit"))}</label><input id="visit" type="number" min="0" max="120" value="${S.visit}" data-act="num" data-k="visit"></div>
-        </div>
-      </section>
-      ${hasPlan() ? `<section class="panel"><h2>${ic("route")} ${esc(t("s5"))}</h2>
-        <div class="field"><label for="from">${esc(t("from"))}</label><select id="from" data-act="from">${startOptions()}</select></div>
-        <div class="field"><label for="to">${esc(t("to"))}</label><select id="to" data-act="to">${[["none", "endNone"], ["entry", "endEntry"], ["parking", "endParking"]].map(([v, k]) => `<option value="${v}" ${S.end === v ? "selected" : ""}>${esc(t(k))}</option>`).join("")}</select></div>
-      </section>` : ""}
-    </aside>
-    </div>
-    <div class="bar sticky"><button class="btn ghost" data-act="goto" data-to="mall">${esc(t("back"))}</button><button class="btn" data-act="generate" ${S.stops.length && hasPlan() ? "" : "disabled"}>${ic("route")} ${esc(t("generate"))}</button></div>
-    ${S.stops.length ? "" : `<p class="note center">${esc(t("needOne"))}</p>`}`;
+  function stopsHtml() {
+    return S.stops.length ? `<ol class="stops">${S.stops.map((st, i) => { const s = st.type === "store" ? STORES.find(x => x.id === st.id) : null; return `<li><span class="st-n">${i + 1}</span><span class="st-t"><b>${esc(stopLabel(st))}</b><small>${st.type === "store" ? (s && s.levels ? esc(s.levels.map(lvl).join(", ")) : esc(t("lvlNA"))) : esc(t("svcNearest"))}</small>${st.type === "store" ? `<label class="spend">${esc(t("spend"))} <input type="number" min="0" step="1" inputmode="numeric" value="${Number(st.spend) || 0}" data-act="spend" data-i="${i}" aria-label="${esc(t("spend"))} ${esc(st.name)}"> €</label>` : ""}</span><span class="st-a">${i > 0 ? `<button class="icb sm" data-act="up" data-i="${i}" aria-label="${esc(t("up"))}">${ic("up")}</button>` : ""}<button class="icb sm" data-act="rm" data-i="${i}" aria-label="${esc(t("remove"))} ${esc(stopLabel(st))}">${ic("x")}</button></span></li>`; }).join("")}</ol><p class="sub">${esc(t("prioHint"))}</p>` : `<p class="empty">${esc(t("noStops"))}</p>`;
   }
+  function entrances() { return MODEL ? MODEL.feats.filter(f => f.k === "ent" && f.pt) : []; }
   function startOptions() {
-    const m = mall(); if (!hasPlan()) return "";
-    const opts = [["entry", t("entry") + " · " + floorLabel(m.entry)], ["parking", SERVICES.parking[S.lang] + " · " + floorLabel(m.parking)]];
-    m.floors.forEach(f => CONNECTORS.filter(c => c.kind === "lift").forEach(c => opts.push([`node:${WM.nid(f, c.x, c.y)}`, `${c[S.lang]} · ${floorLabel(f)}`])));
-    const cur = S.start.type === "node" ? `node:${S.start.id}` : S.start.type;
-    if (S.start.type === "node" && !opts.some(o => o[0] === cur)) opts.push([cur, t("pickedOnMap")]);
+    const ents = entrances();
+    const opts = [];
+    if (S.ipos && S.ipos.mall === S.mall) opts.push(["here", t("myPos") + (S.ipos.label ? " · " + S.ipos.label : "")]);
+    ents.forEach(f => opts.push(["ent:" + f.id, (f.n || t("lgEnt")) + " · " + lvl((f.l || [0])[0])]));
+    if (!opts.length) opts.push(["center", t("startCenter")]);
+    const cur = S.startEnt || (opts[0] && opts[0][0]);
     return opts.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`).join("");
   }
-  function startLabel() {
-    const m = mall();
-    if (S.start.type === "entry") return t("entry");
-    if (S.start.type === "parking") return SERVICES.parking[S.lang];
-    if (S.start.from === "here") return t("myPos");
-    const n = m.graph.nodes[S.start.id]; const c = n && CONNECTORS.find(c => c.x === n.x && c.y === n.y && c.kind === "lift");
-    return c ? c[S.lang] : t("pickedOnMap");
+  function vNeeds() {
+    return `<div class="split">
+      <section class="mapcol"><div class="maphead"><h1>${esc(t("needsT"))}</h1><span class="sub">${esc(mallInfo().name)}</span></div>${indoorBox("imap")}</section>
+      <aside class="sidecol" id="np">
+        <section class="panel"><h2>${ic("search")} ${esc(t("searchT"))}</h2>
+          <form class="sbar" id="sform" role="search"><input id="q" autocomplete="off" value="${esc(S.q)}" placeholder="${esc(t("searchPh"))}" aria-label="${esc(t("searchPh"))}" aria-autocomplete="list" aria-controls="sugg"><button class="btn" type="submit">${esc(t("searchBtn"))}</button><ul id="sugg" class="sugg" role="listbox" hidden></ul></form>
+          <div class="chips">${POPULAR[S.lang].map(p => `<button class="chip" data-act="quick" data-q="${esc(p)}">${esc(p)}</button>`).join("")}</div>
+          <div class="chips svcs">${["wc", "food", "atm", "info", "lift", "exit"].map(k => { const st = { type: "svc", kind: k }; return `<button class="chip ${hasStop(st) ? "on" : ""}" aria-pressed="${hasStop(st)}" data-act="toggleStop" data-type="svc" data-k="${k}">${hasStop(st) ? ic("check") : ic("plus")} ${esc(SERVICES[k][S.lang])}</button>`; }).join("")}</div>
+          <div id="results" aria-live="polite">${results()}</div>
+        </section>
+        <section class="panel"><h2>${ic("bag")} ${esc(t("myStops", { n: S.stops.length }))}</h2><div id="stopsBox">${stopsHtml()}</div></section>
+        <section class="panel"><h2>${ic("clock")} ${esc(t("limitsT"))}</h2>
+          <div class="field"><label for="time">${esc(t("time"))}</label><div class="range"><input id="time" type="range" min="15" max="300" step="5" value="${S.time}" data-act="num" data-k="time"><b id="timeV">${S.time} min</b></div></div>
+          <div class="grid2"><div class="field"><label for="budget">${esc(t("budget"))} (€)</label><input id="budget" type="number" min="0" step="5" inputmode="numeric" value="${S.budget}" data-act="num" data-k="budget"></div>
+          <div class="field"><label for="maxStores">${esc(t("maxStores"))}</label><input id="maxStores" type="number" min="1" max="12" value="${S.maxStores}" data-act="num" data-k="maxStores"></div>
+          <div class="field"><label for="visit">${esc(t("visit"))}</label><input id="visit" type="number" min="0" max="120" value="${S.visit}" data-act="num" data-k="visit"></div>
+          <div class="field"><label for="from">${esc(t("from"))}</label><select id="from" data-act="from">${startOptions()}</select></div></div>
+        </section>
+        <div class="bar sticky"><button class="btn big" data-act="generate" ${S.stops.length ? "" : "disabled"}>${ic("route")} ${esc(t("generate"))}</button></div>
+      </aside></div>`;
   }
+  function refreshNeeds() { const r = $("#results"); if (r) r.innerHTML = results(); const b = $("#stopsBox"); if (b) b.innerHTML = stopsHtml(); const h = $("#np .panel:nth-child(2) h2"); if (h) h.innerHTML = `${ic("bag")} ${esc(t("myStops", { n: S.stops.length }))}`; const g = $("[data-act=generate]"); if (g) g.disabled = !S.stops.length; document.querySelectorAll(".svcs [data-act=toggleStop]").forEach(btn => { const on = hasStop({ type: "svc", kind: btn.dataset.k }); btn.classList.toggle("on", on); btn.setAttribute("aria-pressed", on); btn.innerHTML = `${on ? ic("check") : ic("plus")} ${esc(SERVICES[btn.dataset.k][S.lang])}`; }); updBadge(); highlightResults(); save(); }
+  function updBadge() { const tb = document.querySelector(".tabs [data-to=needs]"); if (tb) { const bd = tb.querySelector(".badge"); if (bd) bd.remove(); if (S.stops.length) tb.insertAdjacentHTML("beforeend", `<i class="badge" aria-label="${esc(t("nStops", { n: S.stops.length }))}">${S.stops.length}</i>`); } }
+  function highlightResults() { if (!IM || !lastRes) return; IM.highlight(lastRes.stores.filter(x => x.s.feat).slice(0, 30).map(x => x.s.feat.id)); }
+  function mountNeeds() { mountIndoor("imap").then(() => { const r = $("#results"); if (r) r.innerHTML = results(); const f = $("#from"); if (f) f.innerHTML = startOptions(); const b = $("#stopsBox"); if (b) b.innerHTML = stopsHtml(); highlightResults(); }); }
   let suggIdx = -1;
   function bindSearch() {
     const q = $("#q"), list = $("#sugg"); if (!q) return;
-    const show = () => {
-      const items = WM.suggest(mall(), q.value, S.lang); suggIdx = -1;
-      if (!items.length || document.activeElement !== q) { list.hidden = true; return; }
-      list.innerHTML = items.map((it, i) => `<li role="option" id="sg${i}" data-v="${esc(it.value)}"><span class="sg-k">${esc({ store: "Magasin", brand: "Marque", product: "Produit", cat: "Catégorie", svc: "Service" }[it.type] && ({ fr: { store: "Magasin", brand: "Marque", product: "Produit", cat: "Catégorie", svc: "Service" }, en: { store: "Shop", brand: "Brand", product: "Product", cat: "Category", svc: "Service" }, es: { store: "Tienda", brand: "Marca", product: "Producto", cat: "Categoría", svc: "Servicio" } }[S.lang])[it.type])}</span>${esc(it.label)}</li>`).join("");
-      list.hidden = false;
-    };
-    q.addEventListener("input", () => { S.q = q.value; $("#results").innerHTML = results(); show(); save(); });
-    q.addEventListener("focus", show);
-    q.addEventListener("blur", () => setTimeout(() => { list.hidden = true; }, 150));
-    q.addEventListener("keydown", e => {
-      const li = [...list.querySelectorAll("li")]; if (list.hidden || !li.length) return;
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); suggIdx = (suggIdx + (e.key === "ArrowDown" ? 1 : -1) + li.length) % li.length; li.forEach((x, i) => x.classList.toggle("act", i === suggIdx)); q.setAttribute("aria-activedescendant", "sg" + suggIdx); }
-      if (e.key === "Enter" && suggIdx >= 0) { e.preventDefault(); pickSugg(li[suggIdx].dataset.v); }
-      if (e.key === "Escape") list.hidden = true;
-    });
-    list.addEventListener("mousedown", e => { const li = e.target.closest("li"); if (li) { e.preventDefault(); pickSugg(li.dataset.v); } });
-    $("#sform").addEventListener("submit", e => { e.preventDefault(); S.q = q.value; list.hidden = true; $("#results").innerHTML = results(); save(); });
-    function pickSugg(v) { q.value = v; S.q = v; list.hidden = true; $("#results").innerHTML = results(); save(); }
+    const kinds = { fr: { store: "Magasin", brand: "Marque", product: "Produit", cat: "Catégorie", svc: "Service" }, en: { store: "Shop", brand: "Brand", product: "Product", cat: "Category", svc: "Service" }, es: { store: "Tienda", brand: "Marca", product: "Producto", cat: "Categoría", svc: "Servicio" } };
+    const show = () => { const items = WM.suggest(STORES, q.value, S.lang); suggIdx = -1; if (!items.length || document.activeElement !== q) { list.hidden = true; return; } list.innerHTML = items.map((it, i) => `<li role="option" id="sg${i}" data-v="${esc(it.value)}"><span class="sg-k">${esc(kinds[S.lang][it.type])}</span>${esc(it.label)}</li>`).join(""); list.hidden = false; };
+    const run = v => { S.q = v; $("#results").innerHTML = results(); highlightResults(); save(); };
+    q.addEventListener("input", () => { run(q.value); show(); });
+    q.addEventListener("focus", show); q.addEventListener("blur", () => setTimeout(() => { list.hidden = true; }, 150));
+    q.addEventListener("keydown", e => { const li = [...list.querySelectorAll("li")]; if (list.hidden || !li.length) return; if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); suggIdx = (suggIdx + (e.key === "ArrowDown" ? 1 : -1) + li.length) % li.length; li.forEach((x, i) => x.classList.toggle("act", i === suggIdx)); q.setAttribute("aria-activedescendant", "sg" + suggIdx); } if (e.key === "Enter" && suggIdx >= 0) { e.preventDefault(); q.value = li[suggIdx].dataset.v; list.hidden = true; run(q.value); } if (e.key === "Escape") list.hidden = true; });
+    list.addEventListener("mousedown", e => { const li = e.target.closest("li"); if (li) { e.preventDefault(); q.value = li.dataset.v; list.hidden = true; run(q.value); } });
+    $("#sform").addEventListener("submit", e => { e.preventDefault(); list.hidden = true; run(q.value); });
   }
 
-  /* ---------- Étape 4 : génération ---------- */
-  function compute() {
-    PLAN = WM.plan({ mallId: S.mall, needs: S.needs, stops: S.stops, time: S.time, budget: S.budget, maxStores: S.maxStores, visit: S.visit, start: S.start, end: S.end, lang: S.lang, startLabel: startLabel() });
-    return PLAN;
+  /* ---------- Calcul du parcours ---------- */
+  let PLANV = null, planErr = null;
+  function startPos() {
+    if (S.startEnt === "here" && S.ipos && S.ipos.mall === S.mall) return { l: S.ipos.l, x: S.ipos.x, y: S.ipos.y };
+    const ents = entrances();
+    const pick = S.startEnt && S.startEnt.startsWith("ent:") ? ents.find(f => "ent:" + f.id === S.startEnt) : null;
+    if (S.ipos && S.ipos.mall === S.mall && !S.startEnt) return { l: S.ipos.l, x: S.ipos.x, y: S.ipos.y };
+    const f = pick || ents.find(e => e.e === "main") || ents[0];
+    if (f) return { l: (f.l || [0])[0], x: f.pt[0], y: f.pt[1] };
+    const lv = MODEL.levels.includes(0) ? 0 : MODEL.levels[0] || 0; return { l: lv, x: 0, y: 0 };
   }
-  function accRules() {
-    const keys = S.needs.length ? S.needs : ["none"];
-    return keys.map(k => T().accRule[k]).join(" ");
+  function buildStops() {
+    return S.stops.map(st => {
+      if (st.type === "store") { const s = STORES.find(x => x.id === st.id); const cands = s && s.pos ? [{ ...s.pos, room: s.feat && s.feat.k === "room" ? s.feat : null }] : []; return { id: st.id, type: "store", label: st.name, spend: st.spend, pinned: st.pinned, cands }; }
+      const list = WM.services(MODEL, st.kind); return { id: "svc:" + st.kind, type: "svc", kind: st.kind, label: SERVICES[st.kind][S.lang], visit: SERVICES[st.kind].minutes, spend: 0, pinned: st.pinned, cands: list.map(x => ({ ...x.pos, room: x.feat && x.feat.k === "room" ? x.feat : null, svcName: x.name })) };
+    });
   }
+  function compute(fromHere) {
+    planErr = null;
+    if (!MODEL) { PLANV = null; return null; }
+    try {
+      const start = fromHere || startPos();
+      PLANV = WM.plan(router(), MODEL, { needs: S.needs, stops: buildStops(), start, time: S.time, budget: S.budget, maxStores: S.maxStores, visit: S.visit, lang: S.lang });
+      PLANV.start = start;
+    } catch (e) { PLANV = null; planErr = e; }
+    return PLANV;
+  }
+  const allSteps = () => PLANV ? PLANV.legs.flatMap((L, li) => L.steps.map((s, k) => ({ ...s, leg: li, k, last: k === L.steps.length - 1 }))) : [];
+
+  /* ---------- GPS extérieur ---------- */
+  const SVM = { foot: ["walk", "modeFoot"], bike: ["bike", "modeBike"], car: ["car", "modeCar"], transit: ["bus", "modeTransit"] };
+  const svMode = () => SVM[S.svMode] ? S.svMode : "foot";
+  const svTarget = () => { const id = S.svTarget && MALLS[S.svTarget] ? S.svTarget : S.mall, m = MALLS[id]; return { id, name: m.name, lat: m.lat, lon: m.lon }; };
+  let svInfo = null, svLastList = 0;
+  function vGps() {
+    const tg = svTarget();
+    return `<div class="gps">
+      <div class="gps-head"><h1 class="sr">${esc(t("gpsT"))}</h1>
+        <div class="sv-modes" role="radiogroup" aria-label="${esc(t("svModeT"))}">${Object.keys(SVM).map(m => `<button role="radio" aria-checked="${svMode() === m}" class="${svMode() === m ? "on" : ""}" data-act="svMode" data-m="${m}">${ic(SVM[m][0])} <span>${esc(t(SVM[m][1]))}</span></button>`).join("")}</div>
+        <label class="pill dest">${ic("flag")}<span class="sr">${esc(t("destL"))}</span><select data-act="svDest" aria-label="${esc(t("destL"))}">${Object.keys(MALLS).sort((a, b) => S.me ? km(S.me, MALLS[a]) - km(S.me, MALLS[b]) : (FEATURED.indexOf(a) < 0 ? 99 : FEATURED.indexOf(a)) - (FEATURED.indexOf(b) < 0 ? 99 : FEATURED.indexOf(b))).map(id => `<option value="${id}" ${id === tg.id ? "selected" : ""}>${esc(MALLS[id].name)}${S.me ? " · " + kmTxt(km(S.me, MALLS[id])) + " km" : ""}</option>`).join("")}</select></label>
+      </div>
+      <div class="gps-body">
+        <div class="sv-wrap">
+          <div id="sv" class="sv-map" role="region" aria-label="${esc(t("svMap"))}"><div class="sv-loading">${ic("globe")}<p>${esc(t("svLoading"))}</p></div></div>
+          <div id="svtop" class="sv-top" aria-live="polite" hidden></div>
+          <div class="sv-ctl"><button class="icb" data-act="svRecenter" aria-label="${esc(t("svRecenter"))}" title="${esc(t("svRecenter"))}">${ic("target")}</button><button class="icb" data-act="svZin" aria-label="${esc(t("zoomIn"))}">${ic("plus")}</button><button class="icb" data-act="svZout" aria-label="${esc(t("zoomOut"))}">${ic("minus")}</button><button class="icb sv-3d" data-act="sv3d" aria-label="${esc(t("sv3d"))}" title="${esc(t("sv3d"))}"><b id="sv3dl">${S.sv2d ? "2D" : "3D"}</b></button><button class="icb" data-act="svCompass" aria-label="${esc(t("svCompass"))}" title="${esc(t("svCompass"))}">${ic("compass")}</button></div>
+        </div>
+        <aside class="gps-side" id="svside" aria-live="polite"><p class="sv-gps">${esc(t("svGpsWait"))}</p></aside>
+      </div>
+      <p class="note tiny">${esc(t("svNote"))}</p></div>`;
+  }
+  const hhmm = iso => { try { return new Date(iso).toLocaleTimeString(S.lang, { hour: "2-digit", minute: "2-digit" }); } catch (e) { return ""; } };
+  const durTxt = s => { const m = Math.max(1, Math.round(s / 60)); return m >= 60 ? Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0") : m + " min"; };
+  const MODE_IC = { WALK: "walk", BUS: "bus", COACH: "bus", TRAM: "bus", SUBWAY: "route", METRO: "route", RAIL: "route", REGIONAL_RAIL: "route", REGIONAL_FAST_RAIL: "route", SUBURBAN: "route", HIGHSPEED_RAIL: "route", LONG_DISTANCE: "route", BIKE: "bike", CAR: "car", FERRY: "route" };
+  const legChip = L => L.walk ? `<span class="lchip walk">${ic("walk")}${L.min}′</span>` : `<span class="lchip" style="--lc:${esc(L.color)};--lt:${esc(L.text)}">${ic(MODE_IC[L.mode] || "route")}<b>${esc(L.line || "?")}</b></span>`;
+  function svPaint(i) {
+    svInfo = i;
+    const top = $("#svtop"), side = $("#svside"); if (!top || !side) return;
+    const rc = $("[data-act=svRecenter]"); if (rc) rc.classList.toggle("on", !i.follow);
+    const b3 = $("[data-act=sv3d]"); if (b3) { b3.hidden = i.engine === "2d"; const l3 = $("#sv3dl"); if (l3) l3.textContent = i.is3d ? "3D" : "2D"; }
+    const cp = $("[data-act=svCompass]"); if (cp) cp.classList.toggle("on", !!i.compass);
+    const KIND = { left: "tl", "slight left": "tl", "sharp left": "tl", right: "tr", "slight right": "tr", "sharp right": "tr", uturn: "back", arrive: "pin", walk: "walk", ride: "bus", off: "flag" };
+    if (i.arrived && i.target) { top.hidden = false; top.className = "sv-top done"; top.innerHTML = `<span class="sv-turn">${ic("check")}</span><div><p class="big">${esc(t("svArrived", { m: i.target.name }))}</p><button class="btn sm" data-act="goInside">${esc(t("svIndoor"))}</button></div>`; }
+    else if (i.route) { top.hidden = false; top.className = "sv-top"; top.innerHTML = `<span class="sv-turn">${ic(KIND[i.route.kind] || "up")}</span><div><p class="big">${esc(i.route.text)}</p>${i.route.straight ? `<small>${esc(t("svStraight"))}</small>` : ""}</div>`; }
+    else if (i.routing) { top.hidden = false; top.className = "sv-top"; top.innerHTML = `<span class="sv-turn">${ic("route")}</span><div><p class="big">${esc(t("svRouting"))}</p></div>`; }
+    else top.hidden = true;
+    const gpsTxt = i.gps === "ok" ? t("svGpsOk", { m: i.me && i.me.acc ? Math.round(i.me.acc) : "?" }) : i.gps === "denied" ? t("svGpsDenied") : i.gps === "off" ? t("svGpsOff") : t("svGpsWait");
+    let h = `<p class="sv-gps ${i.gps === "ok" ? "ok" : i.gps === "wait" ? "" : "warn"}"><i></i>${esc(gpsTxt)}</p>`;
+    if (i.target) h += `<p class="sv-dest">${ic("flag")} <b>${esc(i.target.name)}</b></p>`;
+    if (i.route && !i.arrived) {
+      const min = Math.max(1, Math.round(i.mode !== "foot" && i.route.remS ? i.route.remS / 60 : i.route.rem / ({ foot: 1.25, bike: 4.2, car: 8, transit: 6 }[i.mode] || 1.25) / 60));
+      h += `<div class="sv-eta"><b>${esc(min >= 60 ? Math.floor(min / 60) + " h " + String(min % 60).padStart(2, "0") : min + " min")}</b><span>${esc(i.route.remTxt)} · ${esc(t("svLeft"))}</span></div>`;
+    }
+    if (i.mode === "transit" && i.transit) {
+      if (i.transit.itins.length) h += `<div class="itins" role="listbox" aria-label="${esc(t("itinsT"))}">${i.transit.itins.map((it, k) => `<button role="option" aria-selected="${k === i.transit.sel}" class="itin ${k === i.transit.sel ? "on" : ""}" data-act="svItin" data-i="${k}"><span class="itin-h"><b>${esc(durTxt(it.duration))}</b><span>${esc(hhmm(it.start))} → ${esc(hhmm(it.end))} · ${esc(t("transfers", { n: it.transfers }))}</span></span><span class="itin-legs">${it.legs.map(legChip).join('<i class="sep">›</i>')}</span></button>`).join("")}</div>`;
+      const it = i.transit.itins[i.transit.sel];
+      if (it) h += `<ol class="tlegs">${it.legs.map(L => L.walk ? `<li class="tl-walk">${ic("walk")} <span>${esc(t("tWalkTo", { to: L.to === "END" ? i.target.name : L.to, min: L.min }))}<small>${Math.round(L.dist)} m</small></span></li>` : `<li class="tl-ride"><span class="lchip" style="--lc:${esc(L.color)};--lt:${esc(L.text)}">${ic(MODE_IC[L.mode] || "route")}<b>${esc(L.line)}</b></span><span><b>${esc(L.from)}</b> · ${esc(hhmm(L.dep))}${L.rt ? ` <i class="rt">${esc(t("realtime"))}</i>` : ""}<small>${esc(t("towards", { h: L.head }))} · ${esc(t("nStopsT", { n: L.stops }))} · ${L.min} min</small><b>${esc(L.to)}</b> · ${esc(hhmm(L.arr))}${L.alerts.length ? `<small class="warnt">${esc(L.alerts[0])}</small>` : ""}</span></li>`).join("")}</ol>`;
+      if (!i.transit.itins.length && !i.routing) h += `<p class="note warn">${esc(i.transit.error ? t("transitErr") : t("transitNone"))}</p>`;
+    } else if (i.err) h += `<p class="note warn">${esc(t("transitErr"))}</p>`;
+    if (i.far && i.mode === "foot" && !i.arrived) h += `<p class="sv-hint">${esc(t("svFar"))} <button class="linkbtn" data-act="svMode" data-m="transit">${esc(t("modeTransit"))}</button></p>`;
+    if (!i.me && i.ready && i.gps !== "ok") h += `<p class="sv-hint">${esc(t("svNeedPos"))}</p>${i.gps === "denied" || i.gps === "off" ? `<div class="field city"><label for="city">${esc(t("cityPick"))}</label><select id="city" data-act="city"><option value="">—</option>${CITIES.map((c, k) => `<option value="${k}">${esc(c[0])}</option>`).join("")}</select></div>` : ""}`;
+    if (i.arrived) h += `<button class="btn big" data-act="goInside">${ic("layers")} ${esc(t("svIndoor"))}</button>`;
+    else h += `<button class="btn ghost sm" data-act="goInside">${ic("layers")} ${esc(t("alreadyIn"))}</button>`;
+    side.innerHTML = h;
+  }
+  function mountGps() {
+    const el = $("#sv"); if (!el) return;
+    WM_STREET.mount(el, {
+      lang: S.lang, me: S.me, center: S.me || { lat: mallInfo().lat, lon: mallInfo().lon }, is3d: !S.sv2d, target: svTarget(), mode: svMode(), wheel: S.needs.includes("wheel"),
+      malls: Object.keys(MALLS).map(id => ({ id, name: MALLS[id].name, lat: MALLS[id].lat, lon: MALLS[id].lon, lite: !MALLS[id].stores.length })),
+      speak: txt => speak(txt), buzz, onInfo: svPaint,
+      onPos: (lat, lon) => { S.me = { lat, lon }; if (Date.now() - svLastList > 10000) { svLastList = Date.now(); save(); } },
+      onPick: id => { S.svTarget = id; save(); WM_STREET.setTarget(svTarget()); const sel = $("[data-act=svDest]"); if (sel) sel.value = id; },
+      onArrive: () => buzz(),
+      onError: () => { const m = $("#sv"); if (m) m.innerHTML = `<div class="osm-fail">${ic("globe")}<p>${esc(t("svFail"))}</p></div>`; }
+    });
+  }
+  function goInside() {
+    const tg = svTarget();
+    if (tg.id !== S.mall) setMall(tg.id);
+    /* entrée la plus proche de la dernière position GPS : point de départ réel de la navigation intérieure */
+    ensureModel().then(() => {
+      if (S.me && MODEL) { const [x, y] = WM_INDOOR.toXY(MODEL, S.me.lat, S.me.lon); const ents = entrances(); let best = null, bd = Infinity; ents.forEach(f => { const d = Math.hypot(f.pt[0] - x, f.pt[1] - y); if (d < bd) { bd = d; best = f; } }); if (best && bd < 250) { S.startEnt = "ent:" + best.id; setPos({ l: (best.l || [0])[0], x: best.pt[0], y: best.pt[1], src: "gps", label: best.n || t("lgEnt") }); } }
+      if (S.stops.length) { compute(); S.navStep = 0; S.navStart = S.navStart || Date.now(); go("plan"); } else go("needs");
+    }).catch(() => go("mall"));
+  }
+
+  /* ---------- Parcours : navigation intérieure ---------- */
+  let follow = true;
   function vPlan() {
-    if (!PLAN) compute();
-    const p = PLAN, m = mall();
+    return `<div class="split plan">
+      <section class="mapcol"><div class="maphead"><h1>${esc(t("planT"))}</h1><span class="sub">${esc(mallInfo().name)}</span></div>${indoorBox("imap")}
+        <div class="poscard" id="poscard">${posCard()}</div></section>
+      <aside class="sidecol" id="navp">${navPanel()}</aside></div>`;
+  }
+  function navPanel() {
+    if (!MODEL) return MODEL_ERR ? `<p class="note warn">${esc(t("osmFail"))}</p>` : `<p class="sub">${esc(t("loadingPlan"))}</p>`;
+    if (!S.stops.length) return `<section class="panel"><p class="empty">${esc(t("planEmpty"))}</p><button class="btn" data-act="goto" data-to="needs">${ic("search")} ${esc(t("toNeeds"))}</button></section>`;
+    if (!PLANV) compute();
+    if (!PLANV) return `<p class="note warn">${esc(t("planFail"))}</p>`;
+    const p = PLANV, steps = allSteps(), i = Math.min(S.navStep, Math.max(0, steps.length - 1)), st = steps[i], finished = S.navStep >= steps.length && steps.length;
+    const sLeft = steps.slice(i).reduce((a, s) => a + (s.d || 0), 0);
     const bar = (v, max) => `<div class="meter ${v > max ? "over" : ""}"><i style="width:${Math.min(100, max ? v / max * 100 : 0)}%"></i></div>`;
-    return `<h1>${esc(t("planT"))}</h1>
-    <div class="kpis">
-      <div class="kpi">${ic("clock")}<span>${esc(t("tTime"))}</span><b>${p.totalMin} ${t("min")}</b><small>${t("ofMax", { v: S.time + " " + t("min") })} · ${t("walkOnly", { m: p.walkMin })}</small>${bar(p.totalMin, S.time)}</div>
-      <div class="kpi">${ic("euro")}<span>${esc(t("tBudget"))}</span><b>${p.spend} €</b><small>${t("ofMax", { v: S.budget + " €" })}</small>${bar(p.spend, S.budget)}</div>
-      <div class="kpi">${ic("bag")}<span>${esc(t("tStores"))}</span><b>${p.storesN}</b><small>${t("ofMax", { v: S.maxStores })}</small>${bar(p.storesN, S.maxStores)}</div>
-      <div class="kpi">${ic("walk")}<span>${esc(t("tDist"))}</span><b>${p.meters} m</b><small>${p.ordered.length} ${{ fr: "arrêt(s)", en: "stop(s)", es: "parada(s)" }[S.lang]}</small></div>
-    </div>
-    <p class="note ${p.over ? "warn" : "ok"}">${p.over ? esc(t("overStill", { r: T().reason[p.over] })) : esc(t("fits"))} ${esc(accRules())}</p>
-    <div class="cols">
-      <section class="panel col-main"><ol class="timeline">
-        <li class="tl-start"><span class="tl-dot">${ic("pin")}</span><span><b>${esc(startLabel())}</b><small>${floorLabel(m.graph.nodes[p.startId].f)}</small></span></li>
-        ${p.legs.map((L, i) => { const st = L.stop; const isStore = st.type === "store"; const s = isStore ? m.stores.find(x => x.name === st.name) : null;
-          const f = m.graph.nodes[isStore ? "S" + s.i : (st.loc || p.endId)]?.f;
-          return `<li><span class="tl-walk">${Math.round(L.meters)} m · ${Math.max(1, Math.round(L.time / 60))} ${t("min")}${(L.path || []).some(x => x.via && x.via.kind !== "walk") ? " · " + esc(connUsed(L)) : ""}</span></li>
-          <li><span class="tl-dot n">${st.type === "end" ? ic("check") : i + 1}</span><span><b>${esc(st.type === "end" ? t(st.kind === "parking" ? "endParking" : "endEntry") : stopLabel(st))}</b><small>${f !== undefined ? floorLabel(f) : ""}${isStore ? " · Zone " + esc(s.zone) + " · " + S.visit + " " + t("min") + " · " + (Number(st.spend) || 0) + " €" : st.type === "svc" ? " · " + SERVICES[st.kind].minutes + " " + t("min") : ""}</small></span></li>`; }).join("")}
-      </ol></section>
-      <aside class="col-side">
-        ${p.removed.length ? `<section class="panel"><h2>${esc(t("removedT"))}</h2>${p.removed.map(r => `<div class="res"><span class="res-t"><b>${esc(stopLabel(r))}</b><small>${esc(T().reason[r.reason])}</small></span>${r.reason !== "access" ? `<button class="btn sm ghost" data-act="keep" data-type="${r.type}" data-k="${esc(r.name || r.kind)}">${esc(t("keep"))}</button>` : ""}</div>`).join("")}</section>` : ""}
-        ${liftsCard()}
-        ${itemsCard()}
-        <p class="note">${esc(t("demoMap"))}</p>
-      </aside>
-    </div>
-    <div class="bar sticky"><button class="btn ghost" data-act="goto" data-to="needs">${esc(t("edit"))}</button><button class="btn" data-act="startNav" ${p.ordered.length ? "" : "disabled"}>${ic("route")} ${esc(t("seeMap"))}</button></div>`;
+    const accNote = S.needs.some(n => ["wheel", "walk"].includes(n)) ? `<p class="note ${p.legs.some(L => L.route && L.route.legs.some(x => x.link && x.link.type === "elev")) ? "" : "ok"}">${esc(t("accRoute"))}</p>` : "";
+    return `${finished ? `<div class="stepcard done"><p class="big">${esc(t("done"))}</p><div class="ctl"><button class="btn" data-act="newRoute">${esc(t("newRoute"))}</button></div></div>` : st ? `
+      <div class="stepcard ${S.needs.includes("deaf") ? "visual" : ""}" aria-live="assertive">
+        <span class="stepn">${esc(t("stepOf", { a: i + 1, b: steps.length }))} · ${esc(lvl(st.l))} · ${esc(t("toStop", { n: p.legs[st.leg].stop.label }))}</span>
+        <p class="big">${esc(st.text)}</p>
+        <small>${esc(t("remaining", { m: Math.round(sLeft), t: Math.max(1, Math.round(sLeft / p.prof.speed / 60)) }))}</small>
+        <div class="ctl"><button class="btn ghost" data-act="prev" ${i === 0 ? "disabled" : ""}>${ic("back")} ${esc(t("prev"))}</button><button class="btn ghost" data-act="repeat">${ic("vol")} ${esc(t("repeat"))}</button><button class="btn" data-act="next">${i === steps.length - 1 ? esc(t("finish")) : esc(t("nextStep"))}</button></div>
+      </div>` : `<p class="note warn">${esc(t("noRouteAll"))}</p>`}
+      ${p.approx ? `<p class="note warn">${esc(t("approxRoute"))}</p>` : ""}${accNote}
+      <section class="panel"><h2>${ic("route")} ${esc(t("summaryT"))}</h2>
+        <div class="kpis"><div class="kpi">${ic("clock")}<span>${esc(t("tTime"))}</span><b>${p.totalMin} min</b><small>${esc(t("walkOnly", { m: p.walkMin }))}</small>${bar(p.totalMin, S.time)}</div><div class="kpi">${ic("walk")}<span>${esc(t("tDist"))}</span><b>${p.meters} m</b><small>${esc(t("nStops", { n: p.ordered.length }))}</small></div><div class="kpi">${ic("euro")}<span>${esc(t("tBudget"))}</span><b>${p.spend} €</b><small>${esc(t("ofMax", { v: S.budget + " €" }))}</small>${bar(p.spend, S.budget)}</div></div>
+        ${p.over ? `<p class="note warn">${esc(t("overStill", { r: t("reason_" + p.over) }))}</p>` : ""}
+        <ol class="timeline"><li class="tl-start"><span class="tl-dot">${ic("pin")}</span><span><b>${esc(S.ipos && S.ipos.mall === S.mall && (S.startEnt === "here" || !S.startEnt) ? t("myPos") : t("startPoint"))}</b><small>${esc(lvl(p.start.l))}</small></span></li>
+          ${p.legs.map((L, k) => { const done = steps.findIndex(s => s.leg === k && s.last) < i; return `<li><span class="tl-walk">${L.error ? esc(t("legNoRoute")) : `${Math.round(L.meters)} m · ${Math.max(1, Math.round(L.seconds / 60))} min${L.route && L.route.legs.some(x => x.link) ? " · " + esc(L.route.legs.filter(x => x.link).map(x => t("via_" + x.link.type)).join(", ")) : ""}`}</span></li><li class="${done ? "past" : ""}"><span class="tl-dot n">${done ? ic("check") : k + 1}</span><span><b>${esc(L.stop.label)}</b><small>${esc(lvl(L.stop.to.l))}${L.stop.type === "store" ? " · " + (Number(L.stop.spend) || 0) + " €" : ""}</small></span><button class="icb sm" data-act="jumpLeg" data-i="${k}" aria-label="${esc(t("goToStop", { n: L.stop.label }))}">${ic("route")}</button></li>`; }).join("")}
+        </ol>
+        ${p.removed.length ? `<p class="sub">${esc(t("removedT"))}</p>${p.removed.map(r => `<div class="res"><span class="res-t"><b>${esc(r.label)}</b><small>${esc(t("reason_" + r.reason))}</small></span>${["time", "budget", "max"].includes(r.reason) ? `<button class="btn sm ghost" data-act="keep" data-id="${esc(r.id)}">${esc(t("keep"))}</button>` : ""}</div>`).join("")}` : ""}
+      </section>
+      <details class="panel"><summary>${esc(t("allSteps", { n: steps.length }))}</summary><ol class="steplist">${steps.map((s, k) => `<li class="${k === i ? "cur" : k < i ? "past" : ""}"><button data-act="jump" data-i="${k}"><span>${k + 1}</span>${esc(s.text)}<small>${esc(lvl(s.l))}</small></button></li>`).join("")}</ol></details>
+      ${visitCard()}
+      <div class="bar"><button class="btn ghost" data-act="goto" data-to="needs">${esc(t("edit"))}</button><button class="btn ghost" data-act="goto" data-to="gps">${ic("compass")} ${esc(t("tabs").split("|")[3])}</button></div>`;
   }
-  function liftsCard() {
-    const m = mall(); if (!m.lifts || !S.needs.some(n => ["wheel", "walk", "senior", "blind"].includes(n))) return "";
-    return `<section class="panel"><h2>${ic("access")} ${esc(t("liftsT"))}</h2>${m.lifts.map(l => `<div class="lift"><b>${esc(l[S.lang])}</b><p>${esc(l.d[S.lang])}</p></div>`).join("")}${m.url ? `<a class="link" href="${esc(m.url)}" target="_blank" rel="noopener">${esc(t("official"))} ↗</a>` : ""}</section>`;
+  function posCard() {
+    const p = S.ipos && S.ipos.mall === S.mall ? S.ipos : null;
+    const srcTxt = p ? t("src_" + p.src) : t("posNone");
+    return `<div class="pos-h"><b>${ic("target")} ${esc(t("posT"))}</b><span class="${p ? "ok" : "warnt"}">${esc(srcTxt)}${p && p.label ? " · " + esc(p.label) : ""}</span></div>
+      <div class="pos-a"><button class="btn sm" data-act="scanQR">${ic("qr")} ${esc(t("scanQR"))}</button><button class="btn sm ${pickingPos ? "" : "ghost"}" data-act="pickPos" aria-pressed="${pickingPos}">${ic("hand")} ${esc(pickingPos ? t("tapNow") : t("iAmHere"))}</button><button class="btn sm ${stepsOn ? "" : "ghost"}" data-act="stepsToggle" aria-pressed="${stepsOn}">${ic("steps")} ${esc(stepsOn ? t("stepsOn") : t("stepsBtn"))}</button><button class="btn sm ${gpsIn ? "" : "ghost"}" data-act="gpsIn" aria-pressed="${gpsIn}">${ic("compass")} GPS</button></div>
+      <p class="tiny">${esc(posMsg || t("posHelp"))}</p>`;
   }
-  function itemsCard() {
-    const stores = PLAN.ordered.filter(s => s.type === "store" && PRODUCT_CATALOG[s.name]);
-    if (!stores.length) return "";
-    return `<section class="panel"><h2>${ic("bag")} ${esc(t("itemsT"))}</h2><p class="sub" style="font-weight:600">${esc(t("itemsD"))}</p>${stores.map(st => `<div class="items"><b>${esc(st.name)}</b>${PRODUCT_CATALOG[st.name].map((it, i) => { const on = (S.items[st.name] || []).includes(i); return `<label class="item"><input type="checkbox" data-act="item" data-s="${esc(st.name)}" data-i="${i}" ${on ? "checked" : ""}><span>${esc(it[0])}<small>${esc(it[2])}</small></span><b>${it[1].toFixed(2)} €</b></label>`; }).join("")}</div>`).join("")}</section>`;
+  let pickingPos = false, stepsOn = false, gpsIn = false, posMsg = "", stepAlong = null;
+  function setPos(p) {
+    S.ipos = { mall: S.mall, l: p.l, x: p.x, y: p.y, src: p.src, label: p.label || "", acc: p.acc, h: p.h, at: Date.now() };
+    if (p.src !== "steps") stepAlong = null;
+    save();
+    if (IM) { if (IM.level !== p.l && p.src !== "gps") { IM.setLevel(p.l); drawFloors("imap"); } IM.setMe({ l: p.l, x: p.x, y: p.y, h: p.h, acc: p.acc, src: p.src }); }
+    const pc = $("#poscard"); if (pc) pc.innerHTML = posCard();
+    if (S.screen === "plan") followPos(p);
+  }
+  function onMapPos(p) { pickingPos = false; if (IM) IM.pick(false); const near = nearestNamed(p); setPos({ ...p, src: "tap", label: near ? t("nearShop", { n: near }) : "" }); posMsg = t("posSet"); const pc = $("#poscard"); if (pc) pc.innerHTML = posCard(); }
+  function nearestNamed(p) { if (!MODEL) return ""; let best = "", bd = 15; MODEL.feats.forEach(f => { if (!f.n || !(f.k === "room" || f.k === "shop") || !(f.l || []).includes(p.l)) return; const c = f.pt || WM_INDOOR.centroid(f.p); const d = f.p && WM_INDOOR.inPoly([p.x, p.y], f.p) ? 0 : Math.hypot(c[0] - p.x, c[1] - p.y); if (d < bd) { bd = d; best = f.n; } }); return best; }
+  /* la position réelle fait avancer la navigation, ou recalcule l'itinéraire si on s'en écarte */
+  let lastRecalc = 0;
+  function followPos(p) {
+    if (!PLANV) return;
+    const steps = allSteps(); if (!steps.length) return;
+    const i = Math.min(S.navStep, steps.length - 1), legI = steps[i].leg, L = PLANV.legs[legI]; if (!L || !L.route) return;
+    const pr = WM_INDOOR.project(L.route, p);
+    if (pr.off > 12 && p.src !== "steps" && (p.acc == null || p.acc < 20)) {
+      if (Date.now() - lastRecalc < 4000) return;
+      lastRecalc = Date.now();
+      const doneIds = PLANV.legs.slice(0, legI).map(x => x.stop.id);
+      const keep = S.stops.filter(st => !doneIds.includes(st.type === "store" ? st.id : "svc:" + st.kind));
+      const saved = S.stops; S.stops = keep; compute({ l: p.l, x: p.x, y: p.y }); S.stops = saved; S.navStep = 0;
+      announce(t("recalc")); speak(t("recalc"));
+      refreshPlanView(); return;
+    }
+    let k = steps.findIndex((s, j) => s.leg === legI && j >= i && s.s > pr.s + 3); if (k < 0) k = steps.findIndex(s => s.leg === legI && s.last);
+    const legEnd = steps.findIndex(s => s.leg === legI && s.last);
+    if (pr.total - pr.s < 6 && legEnd >= 0) k = legEnd + 1 <= steps.length ? legEnd + (steps[legEnd + 1] ? 1 : 0) : legEnd;
+    const nk = Math.max(i, k - 1);
+    if (nk !== S.navStep) { S.navStep = nk; refreshPlanView(true); }
+  }
+  function refreshPlanView(speakIt) {
+    const np = $("#navp"); if (np) np.innerHTML = navPanel();
+    syncPlanMap();
+    if (speakIt) announceStep(true);
+    save();
+  }
+  function syncPlanMap() {
+    if (!IM || !PLANV) return;
+    const steps = allSteps(); const i = Math.min(S.navStep, Math.max(0, steps.length - 1)), st = steps[i];
+    const L = st ? PLANV.legs[st.leg] : null;
+    IM.setRoute(L && L.route ? L.route : null);
+    IM.setStops(PLANV.legs.map((x, k) => ({ l: x.stop.to.l, x: x.stop.to.x, y: x.stop.to.y, n: k + 1 })));
+    if (st && IM.level !== st.l) IM.setLevel(st.l);
+    drawFloors("imap");
+    if (S.ipos && S.ipos.mall === S.mall) IM.setMe({ l: S.ipos.l, x: S.ipos.x, y: S.ipos.y, h: S.ipos.h, acc: S.ipos.acc, src: S.ipos.src });
+    if (st && follow) { if (S.simple || st.kind === "go" || st.kind === "arrive") IM.focus(st.at, S.simple ? 45 : 60); else IM.focus(st.at, 50); }
+  }
+  function announceStep(force) { const steps = allSteps(), st = steps[Math.min(S.navStep, steps.length - 1)]; if (!st) return; announce(st.text); if (force) { speak(st.text); buzz(); } }
+  function mountPlan() {
+    mountIndoor("imap").then(im => {
+      if (!im) { const np = $("#navp"); if (np) np.innerHTML = navPanel(); return; }
+      if (S.stops.length) compute();
+      const np = $("#navp"); if (np) np.innerHTML = navPanel();
+      syncPlanMap();
+      if (!PLANV || !PLANV.legs.length) { if (S.ipos && S.ipos.mall === S.mall) IM.setMe({ l: S.ipos.l, x: S.ipos.x, y: S.ipos.y, src: S.ipos.src }); }
+      announceStep(false);
+    });
   }
   function visitCard() {
     const spent = S.exp.reduce((a, e) => a + e.a, 0), left = S.budget - spent;
     const tl = Math.max(0, S.time * 60 - Math.floor((Date.now() - (S.navStart || Date.now())) / 1000));
-    const shops = PLAN.ordered.filter(s => s.type === "store");
+    const shops = PLANV ? PLANV.ordered.filter(s => s.type === "store") : [];
     return `<section class="panel visit"><h2>${ic("clock")} ${esc(t("visitT"))}</h2>
       <div class="vrow"><div><span>${esc(t("timeLeft"))}</span><b id="tleft">${fmtT(tl)}</b></div><div><span>${esc(t("budgetLeft"))}</span><b class="${left < 0 ? "neg" : ""}">${fmtE(left)} €</b></div></div>
-      ${left < 0 ? `<p class="note warn">${esc(t("overBudget", { n: fmtE(-left) }))}</p>` : ""}${tl <= 0 ? `<p class="note warn">${esc(t("timeUp"))}</p>` : ""}
-      ${S.exp.length ? `<p class="sub">${esc(t("spentList"))}</p>${S.exp.map((e, i) => `<div class="exp"><span>${esc(e.s)}</span><span class="exp-r"><b>${fmtE(e.a)} €</b><button class="icb sm" data-act="delExp" data-i="${i}" aria-label="${esc(t("remove"))}">${ic("x")}</button></span></div>`).join("")}` : ""}
-      <form class="addexp" id="expForm"><div class="field"><label for="es">${esc(t("shopSel"))}</label><select id="es">${(shops.length ? shops : mall().stores.filter(s => s.known)).map(s => `<option>${esc(s.name)}</option>`).join("")}</select></div><div class="field"><label for="ea">${esc(t("amount"))}</label><input id="ea" type="number" min="0.01" step="0.01" inputmode="decimal" required></div><button class="btn sm" type="submit">${esc(t("addExp"))}</button></form>
-      ${S.car ? `<div class="car"><span>${esc(t("carSaved", { p: S.car }))}</span>${mall().services.some(x => x.kind === "parking") ? `<button class="btn sm ghost" data-act="goNowSvc" data-k="parking">${esc(t("carGo"))}</button>` : ""}</div>` : ""}
-    </section>`;
+      ${left < 0 ? `<p class="note warn">${esc(t("overBudget", { n: fmtE(-left) }))}</p>` : ""}
+      ${S.exp.length ? `${S.exp.map((e, i) => `<div class="exp"><span>${esc(e.s)}</span><span class="exp-r"><b>${fmtE(e.a)} €</b><button class="icb sm" data-act="delExp" data-i="${i}" aria-label="${esc(t("remove"))}">${ic("x")}</button></span></div>`).join("")}` : ""}
+      ${shops.length ? `<form class="addexp" id="expForm"><div class="field"><label for="es">${esc(t("shopSel"))}</label><select id="es">${shops.map(s => `<option>${esc(s.label)}</option>`).join("")}</select></div><div class="field"><label for="ea">${esc(t("amount"))}</label><input id="ea" type="number" min="0.01" step="0.01" inputmode="decimal" required></div><button class="btn sm" type="submit">${esc(t("addExp"))}</button></form>` : ""}
+      ${S.car ? `<p class="tiny">${ic("car")} ${esc(t("carSaved", { p: S.car }))}</p>` : ""}</section>`;
   }
   const fmtE = n => (Math.round(n * 100) / 100).toLocaleString(S.lang, { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
   const fmtT = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h} h ${String(m).padStart(2, "0")}` : `${m} min`; };
   setInterval(() => { const el = $("#tleft"); if (el && S.navStart) el.textContent = fmtT(Math.max(0, S.time * 60 - Math.floor((Date.now() - S.navStart) / 1000))); }, 20000);
 
-  /* ---------- Profil ---------- */
-  let profMsg = "", resetSure = false;
-  function vProfile() {
-    const m = mall();
-    return `<h1>${esc(t("profileT"))}</h1>
-    <form id="profForm" class="cols" novalidate>
-      <div class="col-main">
-        <section class="panel"><h2>${ic("pin")} ${esc(T().steps[0])}</h2>${accFields()}<div class="field"><label for="plang">${esc(t("langT"))}</label><select id="plang" data-act="langSel">${[["fr", "Français"], ["en", "English"], ["es", "Español"]].map(([v, l]) => `<option value="${v}" ${S.lang === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-          <button class="btn" type="submit">${esc(t("save"))}</button> ${profMsg ? `<span class="okmsg" role="status">${ic("check")} ${esc(profMsg)}</span>` : ""}</section>
-        <section class="panel"><h2>${ic("access")} ${esc(t("s4"))}</h2><div class="opts">
-          <label class="opt"><input type="checkbox" data-act="none" ${S.none ? "checked" : ""}><span><b>${esc(t("none"))}</b><small>${esc(t("noneD"))}</small></span></label>
-          ${["wheel", "blind", "deaf", "senior", "walk"].map(k => `<label class="opt"><input type="checkbox" data-act="need" data-k="${k}" ${S.needs.includes(k) ? "checked" : ""}><span><b>${esc(t(k))}</b><small>${esc(t(k + "D"))}</small></span></label>`).join("")}</div>
-          <p class="sub">${esc(t("display"))}</p>${prefsBlock()}</section>
-      </div>
-      <aside class="col-side">
-        <section class="panel"><h2>${ic("route")} ${esc(t("carT"))}</h2><p class="sub" style="font-weight:600">${esc(S.car ? t("carSaved", { p: S.car }) : t("carNone"))}</p>
-          <div class="addexp two"><select id="carSel" aria-label="${esc(t("carT"))}">${["P1 – A", "P1 – B", "P2 – C", "P2 – D", "P3 – E", "P3 – F"].map(z => `<option ${S.car === z ? "selected" : ""}>${z}</option>`).join("")}</select><button class="btn sm" type="button" data-act="saveCar">${esc(t("carSave"))}</button></div></section>
-        <section class="panel"><h2>${ic("pin")} ${esc(m.name)}</h2><p class="sub" style="font-weight:600">${esc(m.city)}</p><button class="btn ghost sm" type="button" data-act="goto" data-to="mall">${esc(t("mallT"))}</button>${m.url ? ` <a class="link" href="${esc(m.url)}" target="_blank" rel="noopener">${esc(t("official"))} ↗</a>` : ""}</section>
-        <button class="btn ghost" type="button" data-act="resetAll">${esc(resetSure ? t("sure") : t("reset_all"))}</button>
-      </aside>
-    </form>
-    <div class="bar"><button class="btn ghost" data-act="goto" data-to="home">${esc(t("home"))}</button><button class="btn" data-act="goto" data-to="${PLAN && S.stops.length && hasPlan() ? "nav" : "needs"}">${esc(t("next"))}</button></div>`;
+  /* ---------- QR code : fenêtre de scan ---------- */
+  let qrOpen = false, qrMsg = "";
+  function qrModal() { return qrOpen ? `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="qrT"><div class="modal-box"><div class="sheet-h"><b id="qrT">${ic("qr")} ${esc(t("scanQR"))}</b><button class="icb sm" data-act="qrClose" aria-label="${esc(t("close"))}">${ic("x")}</button></div><video id="qrv" class="qrv" muted playsinline></video><p class="tiny" id="qrmsg">${esc(qrMsg || t("qrHelp"))}</p></div></div>` : ""; }
+  function openQR() {
+    qrOpen = true; qrMsg = ""; const wrap = document.createElement("div"); wrap.id = "qrwrap"; wrap.innerHTML = qrModal(); document.body.appendChild(wrap);
+    const v = $("#qrv");
+    WM_IPOS.scan(v, text => { const r = WM_IPOS.parseLink(text); closeQR(); if (!r) { posMsg = t("qrBad"); const pc = $("#poscard"); if (pc) pc.innerHTML = posCard(); return; } if (r.mall !== S.mall) { setMall(r.mall); pendingQR = r; render(); return; } pendingQR = r; applyPendingQR(); posMsg = t("posSet"); const pc = $("#poscard"); if (pc) pc.innerHTML = posCard(); },
+      err => { const m = $("#qrmsg"); if (m) m.textContent = err === "denied" ? t("camDenied") : t("camErr"); });
+  }
+  function closeQR() { qrOpen = false; WM_IPOS.stopScan(); const w = $("#qrwrap"); if (w) w.remove(); }
+
+  /* ---------- Divers ---------- */
+  function setMall(id) { if (S.mall === id) return; S.mall = id; S.stops = []; S.navStep = 0; S.startEnt = ""; PLANV = null; MODEL = null; MODEL_FOR = null; ROUTER = null; STORES = []; lastRes = null; S.svTarget = id; }
+  let locMsg = "";
+  function locate() {
+    try { navigator.geolocation.getCurrentPosition(p => { S.me = { lat: p.coords.latitude, lon: p.coords.longitude }; const r = $("#mrows"); if (r) r.innerHTML = mallList(); save(); }, () => { locMsg = t("locFail"); announce(locMsg); }, { timeout: 8000, maximumAge: 600000 }); } catch (e) {}
   }
 
-  function connUsed(L) { const e = L.path.find(x => x.via && x.via.kind !== "walk"); const c = e && CONNECTORS.find(c => c.id === e.via.conn); return c ? c[S.lang] : ""; }
-
-  /* ---------- Étape 5 : carte et navigation ---------- */
-  let VB = { x: 0, y: 0, w: MAP_W, h: MAP_H };
-  const mapMode = () => S.mapMode || (S.me && S.meSrc === "gps" && km(S.me, MALLS[S.mall]) > 0.3 ? "street" : "route");
-  function vNav() {
-    if (!PLAN) compute();
-    const steps = PLAN.steps, i = Math.min(S.navStep, steps.length - 1), st = steps[i];
-    const finished = S.navStep >= steps.length;
-    const remM = steps.slice(i + 1).reduce((a, s) => a + s.meters, 0);
-    const remT = Math.max(1, Math.round(remM / PLAN.prof.speed / 60));
-    return `<div class="navgrid">
-      <section class="mapwrap">
-        <form class="sbar small" id="dform" role="search"><input id="dq" autocomplete="off" placeholder="${esc(t("changeDest"))}" aria-label="${esc(t("changeDest"))}"><button class="btn" type="submit">${ic("search")}<span class="hide-s"> ${esc(t("searchBtn"))}</span></button></form>
-        <div id="dres" class="dres" hidden></div>
-        <div class="modes" role="tablist" aria-label="${esc(t("legend"))}">${[["street", "walk", "modeStreet"], ["route", "route", "modeRoute"], ["osm", "globe", "modeOsm"]].map(([m, i, k]) => `<button role="tab" data-act="mapMode" data-m="${m}" aria-selected="${mapMode() === m}" class="${mapMode() === m ? "on" : ""}">${ic(i)} ${esc(t(k))}</button>`).join("")}</div>
-        ${mapMode() === "street" ? streetBlock() : mapMode() === "osm" ? osmBlock() : `
-        <div class="floors" role="tablist">${mall().floors.map(f => `<button role="tab" data-act="floor" data-f="${f}" aria-selected="${f === curFloor()}" class="${f === curFloor() ? "on" : ""} ${floorHasRoute(f) ? "has" : ""}">${f}</button>`).join("")}</div>
-        <div id="map" class="map ${picking ? "picking" : ""}" aria-label="${esc(t("demoMap"))}"></div>
-        <div class="map-ctl"><button class="icb" data-act="zin" aria-label="${esc(t("zoomIn"))}">${ic("plus")}</button><button class="icb" data-act="zout" aria-label="${esc(t("zoomOut"))}">${ic("minus")}</button><button class="icb" data-act="zreset" aria-label="${esc(t("reset"))}">${ic("target")}</button></div>
-        <div id="cont" class="cont"></div>
-        ${picking ? `<div class="pickbar" role="status">${esc(t("tapMap"))} <button class="btn sm ghost" data-act="pickCancel">${esc(t("cancel"))}</button></div>` : ""}
-        <div class="legend" aria-label="${esc(t("legend"))}"><span><i class="lg-you"></i>${esc(t("lgYou"))}</span><span><i class="lg-stop"></i>${esc(t("lgStop"))}</span><span><i class="lg-rt"></i>${esc(t("lgRoute"))}</span><span><b class="lg-c">A</b>${esc(t("lgLift"))}</span><span><b class="lg-c">E</b>${esc(t("lgEsc"))}</span><span><b class="lg-c">≡</b>${esc(t("lgStairs"))}</span><span><b class="lg-p">WC</b>${esc(SERVICES.wc[S.lang])}</span></div>
-        <p class="note tiny">${esc(t("demoMap"))} ${esc(t("noGps"))}</p>`}
-      </section>
-      <section class="navpanel">
-        ${finished ? `<div class="stepcard done"><p class="big">${esc(t("done"))}</p><div class="bar"><button class="btn" data-act="newRoute">${esc(t("newRoute"))}</button></div></div>` : `
-        <div class="stepcard ${S.needs.includes("deaf") ? "visual" : ""}" aria-live="assertive">
-          <span class="stepn">${t("stepOf", { a: i + 1, b: steps.length })} · ${floorLabel(st.f)}</span>
-          <p class="big">${esc(st.text)}</p>
-          <small>${t("remaining", { m: Math.round(remM), t: remT })}</small>
-          <div class="ctl">
-            <button class="btn ghost" data-act="prev" ${i === 0 ? "disabled" : ""}>${esc(t("prev"))}</button>
-            <button class="btn ghost" data-act="repeat">${ic("vol")} ${esc(t("repeat"))}</button>
-            <button class="btn" data-act="next">${i === steps.length - 1 ? esc(t("finish")) : esc(t("nextStep"))}</button>
-          </div>
-        </div>`}
-        <div class="row-btns">
-          <label class="tog inline"><span>${esc(t("voice"))}</span><input type="checkbox" class="sw" data-act="disp" data-k="voice" ${voiceOn() ? "checked" : ""}></label>
-          <button class="btn sm ghost" data-act="pickStart">${ic("pin")} ${esc(t("setStart"))}</button>
-        </div>
-        ${visitCard()}
-        <details class="panel" ${window.innerWidth > 900 ? "open" : ""}><summary>${esc(t("allSteps"))} (${steps.length})</summary>
-          <ol class="steplist">${steps.map((s, k) => `<li class="${k === i && !finished ? "cur" : k < i || finished ? "past" : ""}"><button data-act="jump" data-i="${k}"><span>${k + 1}</span>${esc(s.text)}<small>${floorLabel(s.f)}</small></button></li>`).join("")}</ol>
-        </details>
-        <div class="bar"><button class="btn ghost" data-act="goto" data-to="plan">${esc(t("back"))}</button><button class="btn ghost" data-act="goto" data-to="needs">${esc(t("edit"))}</button></div>
-      </section>
-    </div>`;
-  }
-  /* ---------- Plan OpenStreetMap ---------- */
-  function osmBlock() {
-    const m = MALLS[S.mall];
-    return `<div class="osmbar" id="osmbar"></div>
-      <div id="osm" class="map osm" aria-label="${esc(t("modeOsm"))} · ${esc(m.name)}"></div>
-      <div class="osm-actions"><button class="btn sm" data-act="osmMe">${ic("target")} ${esc(t("osmMe"))}</button>
-        <a class="link" href="https://www.openstreetmap.org/?mlat=${m.lat}&amp;mlon=${m.lon}#map=19/${m.lat}/${m.lon}" target="_blank" rel="noopener">${esc(t("osmOpen"))} ↗</a>
-        <a class="link" href="https://indoorequal.org/#map=19/${m.lat}/${m.lon}" target="_blank" rel="noopener">${esc(t("osmIndoor"))} ↗</a></div>
-      <p class="note tiny" id="osminfo" role="status">${esc(t("osmLoading"))}</p>
-      <p class="note tiny">${esc(t("osmNote"))}</p>`;
-  }
-  function mountOsm() {
-    const el = $("#osm"); if (!el) return;
-    const m = MALLS[S.mall];
-    WM_OSM.mount(el, {
-      key: S.mall, lat: m.lat, lon: m.lon, norm: WM.norm, t,
-      stops: (PLAN ? PLAN.ordered : []).filter(s => s.type === "store").map(s => s.name),
-      prefLevel: curStep() ? curStep().f : 0,
-      onInfo: info => {
-        const bar = $("#osmbar"), inf = $("#osminfo"); if (!bar || !inf) return;
-        if (info.loading) { inf.textContent = t("osmLoading"); return; }
-        bar.innerHTML = info.levels.length ? `<span class="sub">${esc(t("osmLevels"))}</span>` + info.levels.map(l => `<button data-act="osmLevel" data-l="${l}" class="${l === info.level ? "on" : ""}" aria-pressed="${l === info.level}">${l}</button>`).join("") : "";
-        let msg = t("osmFound", { n: info.total });
-        if (info.indoorN < 5) msg += " " + t("osmNoIndoor");
-        if (info.missing.length) msg += " " + t("osmNoMatch", { s: info.missing.join(", ") });
-        if (info.orderShown) msg += " " + t("osmOrder");
-        inf.textContent = msg;
-      },
-      onError: () => {
-        WM_OSM.destroy();
-        const el2 = $("#osm"); if (el2) el2.innerHTML = `<div class="osm-fail">${ic("globe")}<p>${esc(t("osmFail"))}</p></div>`;
-        const inf = $("#osminfo"); if (inf) inf.textContent = "";
-      }
-    });
-  }
-
-  const curStep = () => PLAN && PLAN.steps[Math.min(S.navStep, PLAN.steps.length - 1)];
-  const curFloor = () => S.mapFloor ?? (curStep() ? curStep().f : mall().entry);
-  const floorHasRoute = f => PLAN && PLAN.legs.some(L => (L.path || []).some(p => mall().graph.nodes[p.id].f === f));
-
-  let vbUser = false;
-  function fitVB(force) {
-    const el = $("#map"); if (!el) return;
-    const r = el.getBoundingClientRect(); if (!r.width) return;
-    const asp = r.height / r.width;
-    if (force || !vbUser) {
-      const w = r.width < 600 ? 480 : MAP_W, h = w * asp;
-      const st = curStep(), fx = st && st.f === curFloor() ? st.at.x : MAP_W / 2, fy = st && st.f === curFloor() ? st.at.y : MAP_H / 2;
-      VB = clampVB(w >= MAP_W ? { x: 0, y: (MAP_H - h) / 2, w, h } : { x: fx - w / 2, y: fy - h / 2, w, h });
-    } else { VB = { ...VB, h: VB.w * asp }; }
-  }
-  function mountMap() {
-    const el = $("#map"); if (!el) return;
-    fitVB(false);
-    drawMap();
-    let drag = null, pts = new Map(), pinch0 = null, moved = false;
-    const toMap = (cx, cy) => { const r = el.getBoundingClientRect(); return { x: VB.x + (cx - r.left) / r.width * VB.w, y: VB.y + (cy - r.top) / r.height * VB.h }; };
-    el.addEventListener("pointerdown", e => { el.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = false; if (pts.size === 1) drag = { x: e.clientX, y: e.clientY, vb: { ...VB } }; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch0 = { d: Math.hypot(a.x - b.x, a.y - b.y), vb: { ...VB } }; } });
-    el.addEventListener("pointermove", e => {
-      if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      const r = el.getBoundingClientRect();
-      if (pts.size === 2 && pinch0) { const [a, b] = [...pts.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); zoomAt(pinch0.vb, pinch0.d / d, (a.x + b.x) / 2, (a.y + b.y) / 2); moved = true; return; }
-      if (drag) { const dx = (e.clientX - drag.x) / r.width * drag.vb.w, dy = (e.clientY - drag.y) / r.height * drag.vb.h; if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 6) moved = true; vbUser = true; VB = clampVB({ ...drag.vb, x: drag.vb.x - dx, y: drag.vb.y - dy }); setVB(); }
-    });
-    const end = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch0 = null; if (!pts.size) { if (!moved) tap(e); drag = null; } };
-    el.addEventListener("pointerup", end); el.addEventListener("pointercancel", e => { pts.delete(e.pointerId); drag = null; });
-    el.addEventListener("wheel", e => { e.preventDefault(); zoomAt({ ...VB }, e.deltaY > 0 ? 1.15 : 0.87, e.clientX, e.clientY); }, { passive: false });
-    function zoomAt(vb, k, cx, cy) { const r = el.getBoundingClientRect(); const px = vb.x + (cx - r.left) / r.width * vb.w, py = vb.y + (cy - r.top) / r.height * vb.h; const w = Math.min(MAP_W * 1.4, Math.max(180, vb.w * k)), h = w * vb.h / vb.w; vbUser = true; VB = clampVB({ x: px - (px - vb.x) * w / vb.w, y: py - (py - vb.y) * h / vb.h, w, h }); setVB(); }
-    function tap(e) {
-      const p = toMap(e.clientX, e.clientY);
-      if (picking) { const id = WM.nearestNode(mall(), curFloor(), p.x, p.y); if (id) { S.start = { type: "node", id, from: "map" }; picking = false; S.navStep = 0; S.mapFloor = null; compute(); render(); } return; }
-      const hitEl = document.elementFromPoint(e.clientX, e.clientY); const g = hitEl && hitEl.closest && hitEl.closest("[data-store]");
-      if (g) openShop(+g.dataset.store);
-    }
-    el.addEventListener("keydown", e => { const g = e.target.closest("[data-store]"); if (g && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openShop(+g.dataset.store); } });
-    bindDest();
-  }
-  const clampVB = v => ({ ...v, x: Math.max(Math.min(0, (MAP_W - v.w) / 2) - v.w * 0.25, Math.min(Math.max(MAP_W - v.w, (MAP_W - v.w) / 2) + v.w * 0.25, v.x)), y: Math.max(Math.min(0, (MAP_H - v.h) / 2) - v.h * 0.25, Math.min(Math.max(MAP_H - v.h, (MAP_H - v.h) / 2) + v.h * 0.25, v.y)) });
-  function setVB() { const s = $("#map svg"); if (s) s.setAttribute("viewBox", `${VB.x} ${VB.y} ${VB.w} ${VB.h}`); }
-  function wrapName(n) { const w = n.split(" "); const lines = [""]; w.forEach(x => { if ((lines[lines.length - 1] + " " + x).trim().length > 14 && lines[lines.length - 1]) lines.push(x); else lines[lines.length - 1] = (lines[lines.length - 1] + " " + x).trim(); }); return lines.length > 3 ? lines.slice(0, 2).concat([lines.slice(2).join(" ")]) : lines; }
-  function drawMap() {
-    const el = $("#map"); if (!el) return;
-    const m = mall(), f = curFloor(), g = m.graph.nodes, st = curStep();
-    const stopIdx = {}; (PLAN ? PLAN.ordered : []).forEach((s, k) => { if (s.type === "store") stopIdx[s.name] = k + 1; });
-    const corridors = `<g class="corr">${VX.map(x => `<line x1="${x}" y1="${VY[0] - 40}" x2="${x}" y2="${VY[VY.length - 1] + 40}"/>`).join("")}<line x1="${HX[0]}" y1="320" x2="${HX[HX.length - 1]}" y2="320"/></g>
-      <g class="corr-edge">${VX.map(x => `<line x1="${x}" y1="${VY[0] - 40}" x2="${x}" y2="${VY[VY.length - 1] + 40}"/>`).join("")}<line x1="${HX[0]}" y1="320" x2="${HX[HX.length - 1]}" y2="320"/></g>`;
-    const onFloor = m.stores.filter(s => s.f === f && s.rect);
-    const used = new Set(onFloor.map(s => s.slot.x + ":" + s.slot.y + ":" + s.slot.side));
-    const free = SLOTS.filter(sl => !used.has(sl.x + ":" + sl.y + ":" + sl.side)).map(sl => { const x = sl.side === "L" ? sl.x - 150 : sl.x + 30; return `<g class="unit"><rect x="${x}" y="${sl.y - 45}" width="120" height="90" rx="6"/><text x="${x + 60}" y="${sl.y + 5}" text-anchor="middle">${esc(t("lgFree"))}</text></g>`; }).join("");
-    const shops = onFloor.map(s => { const r = s.rect, n = stopIdx[s.name], lines = wrapName(s.name), cc = CATS[s.cat].color;
-      const doorX = s.slot.side === "L" ? r.x + r.w : r.x;
-      return `<g class="shop ${n ? "stop" : ""}" data-store="${s.i}" tabindex="0" role="button" aria-label="${esc(s.name)}, ${esc(catLabel(s.cat))}"><rect class="body" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="6"/><rect x="${r.x}" y="${r.y}" width="${r.w}" height="7" rx="3" style="fill:${cc}"/><rect class="door" x="${doorX - 3}" y="${s.slot.y - 16}" width="6" height="32" rx="3" style="fill:${cc}"/>
-      ${lines.map((l, k) => `<text class="nm" x="${r.x + r.w / 2}" y="${r.y + 30 + k * 16 + (3 - lines.length) * 8}" text-anchor="middle">${esc(l)}</text>`).join("")}<text class="ct" x="${r.x + r.w / 2}" y="${r.y + r.h - 10}" text-anchor="middle" style="fill:${cc}">${esc(catLabel(s.cat))}</text>${n ? `<circle class="badge" cx="${r.x + r.w - 14}" cy="${r.y + 20}" r="13"/><text class="badge-t" x="${r.x + r.w - 14}" y="${r.y + 25}" text-anchor="middle">${n}</text>` : ""}</g>`; }).join("");
-    const zones = VX.map(x => { const zs = onFloor.filter(s => s.slot.x === x).map(s => s.zone); if (!zs.length) return ""; const top = zs.sort((a, b) => zs.filter(z => z === b).length - zs.filter(z => z === a).length)[0]; return `<text class="zlabel" x="${x}" y="${MAP_H - 14}" text-anchor="middle">${esc(t("zone"))} ${esc(top)}</text>`; }).join("");
-    const svcs = m.services.filter(p => p.f === f).map(p => `<g class="poi"><circle cx="${p.x}" cy="${p.y - 34}" r="15"/><text x="${p.x}" y="${p.y - 29}" text-anchor="middle">${esc(SERVICES[p.kind].glyph)}</text><title>${esc(SERVICES[p.kind][S.lang])}</title></g>`).join("");
-    const conns = CONNECTORS.map(c => { const yy = c.kind === "stairs" ? c.y - 44 : c.y + 36; const glyph = c.kind === "lift" ? c.id.slice(-1) : c.kind === "escalator" ? "E" : "≡"; const blocked = PLAN && !PLAN.prof.allow[c.kind];
-      return `<g class="conn ${blocked ? "blocked" : ""}"><rect x="${c.x - 16}" y="${yy - 16}" width="32" height="32" rx="8"/><text x="${c.x}" y="${yy + 6}" text-anchor="middle">${glyph}</text><title>${esc(c[S.lang])}</title></g>`; }).join("");
-    const entry = f === m.entry ? `<g class="entry"><rect x="22" y="296" width="22" height="48" rx="4"/><text x="70" y="372" text-anchor="middle">${esc(t("entryShort"))}</text></g>` : "";
-    let route = "", marks = "";
-    if (PLAN) {
-      PLAN.legs.forEach((L, li) => {
-        if (!L.path) return; let run = [];
-        const flush = () => { if (run.length > 1) route += `<polyline class="rt ${st && li < st.leg ? "past" : ""}" points="${run.map(p => p.x + "," + p.y).join(" ")}"/>`; run = []; };
-        L.path.forEach(p => { const n = g[p.id]; if (n.f === f) run.push(n); else flush(); }); flush();
-      });
-      const s0 = g[PLAN.startId]; if (s0.f === f) marks += `<g class="start"><circle cx="${s0.x}" cy="${s0.y}" r="12"/><circle cx="${s0.x}" cy="${s0.y}" r="5" class="in"/></g>`;
-      if (PLAN.endId && g[PLAN.endId].f === f) marks += `<g class="finish"><rect x="${g[PLAN.endId].x - 11}" y="${g[PLAN.endId].y - 11}" width="22" height="22" rx="5"/></g>`;
-      PLAN.ordered.forEach((s, k) => { if (s.type === "svc") { const n = g[s.loc]; if (n.f === f) marks += `<g class="svcstop"><circle cx="${n.x}" cy="${n.y}" r="12"/><text x="${n.x}" y="${n.y + 5}" text-anchor="middle">${k + 1}</text></g>`; } });
-      if (st && st.f === f && S.navStep < PLAN.steps.length) marks += `<g class="you"><circle class="pulse" cx="${st.at.x}" cy="${st.at.y}" r="14"/><circle cx="${st.at.x}" cy="${st.at.y}" r="10"/><text x="${st.at.x}" y="${st.at.y - 20}" text-anchor="middle">${esc(t("here"))}</text></g>`;
-    }
-    el.innerHTML = `<svg viewBox="${VB.x} ${VB.y} ${VB.w} ${VB.h}" role="img" aria-label="${esc(m.name)} · ${floorLabel(f)}"><rect class="floorbg" x="14" y="14" width="${MAP_W - 28}" height="${MAP_H - 52}" rx="28"/>${corridors}${free}${route}${shops}${svcs}${conns}${entry}${marks}${zones}<text class="flabel" x="${MAP_W - 30}" y="${MAP_H - 14}" text-anchor="end">${floorLabel(f)}</text></svg>`;
-    const other = PLAN ? [...new Set(PLAN.legs.flatMap(L => (L.path || []).map(p => g[p.id].f)))].filter(x => x !== f) : [];
-    const cont = $("#cont"); if (cont) cont.innerHTML = other.length ? other.map(x => `<button class="chip on" data-act="floor" data-f="${x}">${esc(t("continuesOn", { f: x }))} →</button>`).join("") : "";
-  }
-  function focusStep() {
-    const st = curStep(); if (!st) return;
-    if (VB.w < MAP_W) { VB = clampVB({ ...VB, x: st.at.x - VB.w / 2, y: st.at.y - VB.h / 2 }); }
-  }
-  window.addEventListener("resize", () => { if (S.screen === "nav") { fitVB(false); setVB(); } });
-  function announceStep(fromAction) { const st = curStep(); if (fromAction && st && S.navStep < PLAN.steps.length) { speak(st.text); buzz(); } }
-
-  /* fiche magasin sur la carte */
-  function openShop(i) {
-    const s = mall().stores[i]; const inR = hasStop({ type: "store", name: s.name });
-    closeSheet();
-    const d = document.createElement("div"); d.className = "sheet"; d.setAttribute("role", "dialog"); d.setAttribute("aria-label", s.name);
-    d.innerHTML = `<div class="sheet-h"><span class="dot" style="--c:${CATS[s.cat].color}">${esc(s.name[0])}</span><span><b>${esc(s.name)}</b><small>${esc(catLabel(s.cat))} · ${floorLabel(s.f)} · Zone ${esc(s.zone)}</small></span><button class="icb" data-act="closeSheet" aria-label="${esc(t("close"))}">${ic("x")}</button></div>
-      <div class="bar"><button class="btn" data-act="goNow" data-k="${esc(s.name)}">${ic("route")} ${esc(t("goNow"))}</button>${inR ? "" : `<button class="btn ghost" data-act="addRoute" data-k="${esc(s.name)}">${ic("plus")} ${esc(t("addRoute"))}</button>`}</div>`;
-    $(".mapwrap").appendChild(d); d.querySelector("button").focus();
-  }
-  function closeSheet() { document.querySelectorAll(".sheet").forEach(x => x.remove()); }
-  function bindDest() {
-    const f = $("#dform"), q = $("#dq"), box = $("#dres"); if (!f) return;
-    const show = () => {
-      const r = WM.search(mall(), q.value, S.lang);
-      if (!q.value.trim()) { box.hidden = true; return; }
-      const items = r.stores.slice(0, 6).map(({ s }) => `<div class="res"><span class="dot" style="--c:${CATS[s.cat].color}">${esc(s.name[0])}</span><span class="res-t"><b>${esc(s.name)}</b><small>${floorLabel(s.f)} · Zone ${esc(s.zone)}</small></span><span class="res-a"><button class="btn sm" data-act="goNow" data-k="${esc(s.name)}">${esc(t("goNow"))}</button><button class="btn sm ghost" data-act="addRoute" data-k="${esc(s.name)}" aria-label="${esc(t("addRoute"))} ${esc(s.name)}">${ic("plus")}</button></span></div>`).join("")
-        + r.services.filter(k => k !== "lift").map(k => `<div class="res"><span class="dot">${esc(SERVICES[k].glyph)}</span><span class="res-t"><b>${esc(SERVICES[k][S.lang])}</b></span><span class="res-a"><button class="btn sm" data-act="goNowSvc" data-k="${k}">${esc(t("goNow"))}</button></span></div>`).join("");
-      box.innerHTML = items || `<p class="empty">${esc(t("noRes"))}</p>`; box.hidden = false;
-    };
-    q.addEventListener("input", show);
-    f.addEventListener("submit", e => { e.preventDefault(); show(); });
-  }
-  function currentNodeId() {
-    const st = curStep(); const m = mall();
-    if (!st) return WM.placeNode(m, S.start);
-    const n = Object.values(m.graph.nodes).find(n => n.f === st.f && n.x === st.at.x && n.y === st.at.y);
-    return n ? n.id : WM.nearestNode(m, st.f, st.at.x, st.at.y);
-  }
-  function rerouteFromHere(stops) {
-    const id = currentNodeId();
-    S.start = String(id).startsWith("S") ? { type: "node", from: "here", id: WM.nearestNode(mall(), mall().graph.nodes[id].f, mall().graph.nodes[id].x, mall().graph.nodes[id].y) } : { type: "node", from: "here", id };
-    S.stops = stops; S.navStep = 0; S.mapFloor = null; closeSheet(); compute(); render(); announceStep(true);
-  }
-
-  /* ---------- Actions ---------- */
-  function storeSpend(name) { return mall().stores.find(s => s.name === name)?.spend ?? 20; }
+  /* ---------- Événements ---------- */
   document.addEventListener("click", e => {
-    const b = e.target.closest("[data-act]"); if (!b || b.tagName === "INPUT" || b.tagName === "SELECT") return;
-    const a = b.dataset.act, d = b.dataset;
+    const el = e.target.closest("[data-act]"); if (!el || el.tagName === "SELECT" || el.tagName === "INPUT" && el.type !== "button") return;
+    const a = el.dataset.act, d = el.dataset;
     switch (a) {
       case "home": go("home"); break;
-      case "startFlow": go("account"); break;
-      case "resume": go(PLAN || S.stops.length ? "needs" : "mall"); break;
-      case "goto": if (S.screen === "account") readAcc();
-        if (S.screen === "account" && !["home", "geo"].includes(d.to)) { if (!validAcc()) { render(); $(accErr.first ? "#first" : "#email")?.focus(); return; } }
-        if (S.screen === "profile") readAcc();
-        if (d.to === "plan" || d.to === "nav") { if (!S.stops.length || !hasPlan()) return; compute(); }
-        if (d.to === "nav" && !S.navStart) S.navStart = Date.now();
-        go(d.to); break;
-      case "setLang": S.lang = d.l; readAcc(); if (PLAN) compute(); render(); break;
-      case "size": S.size = +d.i; readAcc(); render(); break;
-      case "delExp": S.exp.splice(+d.i, 1); render(); break;
-      case "saveCar": S.car = $("#carSel").value; readAcc(); render(); break;
-      case "resetAll": if (!resetSure) { resetSure = true; render(); break; } try { localStorage.removeItem("whereMall2"); } catch (e) {} S = { ...DEFAULT, acc: { first: "", email: "", age: 1 }, exp: [], items: {}, stops: [] }; PLAN = null; resetSure = false; go("home"); break;
-
+      case "goto": if (S.screen === "account") readAcc(); if (d.to === "plan" && S.stops.length && MODEL) { compute(); S.navStart = S.navStart || Date.now(); } go(d.to); break;
       case "contrast": S.contrast = !S.contrast; render(); break;
+      case "size": S.size = +d.i; readAcc(); render(); break;
+      case "resetAll": if (!resetSure) { resetSure = true; render(); break; } try { localStorage.removeItem("whereMall3"); } catch (e2) {} S = { ...DEFAULT, acc: { ...DEFAULT.acc }, stops: [], exp: [] }; resetSure = false; PLANV = null; go("home"); break;
+      case "pickMall": setMall(d.id); save(); render(); break;
       case "locate": locate(); break;
-      case "pickMall": setMall(d.id); render(); break;
-      case "quick": S.q = d.q; render(); break;
+      case "reloadOsm": MODEL = null; MODEL_FOR = null; ROUTER = null; PLANV = null; teardown(); const box = $("#imap"); if (box) box.innerHTML = `<div class="sv-loading">${ic("layers")}<p>${esc(t("loadingPlan"))}</p></div>`; ensureModel(true).then(() => render()).catch(() => render()); break;
+      case "floor": if (IM) { IM.setLevel(+d.l); follow = false; drawFloors("imap"); } break;
+      case "imZin": IM && IM.zoomIn(); follow = false; break;
+      case "imZout": IM && IM.zoomOut(); follow = false; break;
+      case "imFit": follow = true; if (IM) { if (S.screen === "plan" && PLANV) syncPlanMap(); else IM.fit(); } break;
+      case "closeSheet": closeSheet(); break;
+      case "quick": S.q = d.q; const q = $("#q"); if (q) q.value = d.q; refreshNeeds(); break;
+      case "locate1": { const s = STORES.find(x => x.id === d.id); if (s && s.feat && IM) { IM.select(s.feat); drawFloors("imap"); openSheet(s.feat); if (window.innerWidth < 900) $(".mapcol").scrollIntoView({ behavior: "smooth" }); } break; }
       case "toggleStop": {
-        const st = d.type === "store" ? { type: "store", name: d.k, spend: storeSpend(d.k) } : { type: "svc", kind: d.k };
-        if (hasStop(st)) S.stops = S.stops.filter(x => !(x.type === st.type && (x.name || x.kind) === (st.name || st.kind))); else S.stops.push(st);
-        PLAN = null; render(); const btn = document.querySelector(`[data-act="toggleStop"][data-k="${CSS.escape(d.k)}"]`); btn && btn.focus(); break;
+        const st = d.type === "store" ? (() => { const s = STORES.find(x => x.id === d.id); return s ? { type: "store", id: s.id, name: s.name, spend: 0 } : null; })() : { type: "svc", kind: d.k };
+        if (!st) break;
+        if (hasStop(st)) S.stops = S.stops.filter(x => !(x.type === st.type && (st.type === "store" ? x.id === st.id : x.kind === st.kind))); else S.stops.push(st);
+        PLANV = null; S.navStep = 0;
+        if (S.screen === "needs") refreshNeeds(); else { save(); updBadge(); const sh = $("#sheet"); if (sh && !sh.hidden && d.type === "store") { const s = STORES.find(x => x.id === d.id); if (s && s.feat) openSheet(s.feat); } }
+        announce(hasStop(st) ? t("addedA", { n: stopLabel(st) }) : t("removedA", { n: stopLabel(st) }));
+        break;
       }
-      case "rm": S.stops.splice(+d.i, 1); PLAN = null; render(); break;
-      case "up": { const i = +d.i; [S.stops[i - 1], S.stops[i]] = [S.stops[i], S.stops[i - 1]]; PLAN = null; render(); break; }
-      case "generate": if (!S.stops.length) return; S.navStep = 0; S.mapFloor = null; go("plan"); $("main").classList.add("analysing"); setTimeout(() => { const m = $("main"); m && m.classList.remove("analysing"); }, 450); compute(); render(); break;
-      case "keep": { const st = S.stops.find(x => x.type === d.type && (x.name || x.kind) === d.k); if (st) st.pinned = true; compute(); render(); break; }
-      case "startNav": S.navStart = Date.now(); S.navStep = 0; S.mapFloor = null; vbUser = false; go("nav"); announceStep(true); break;
-      case "floor": S.mapFloor = +d.f; render(); break;
-      case "mapMode": S.mapMode = d.m; render(); break;
+      case "guideTo": { const s = STORES.find(x => x.id === d.id); if (!s) break; if (!S.stops.some(x => x.id === s.id)) S.stops.unshift({ type: "store", id: s.id, name: s.name, spend: 0, pinned: true }); PLANV = null; S.navStep = 0; S.navStart = S.navStart || Date.now(); go("plan"); break; }
+      case "rm": S.stops.splice(+d.i, 1); PLANV = null; refreshNeeds(); break;
+      case "up": { const i = +d.i; [S.stops[i - 1], S.stops[i]] = [S.stops[i], S.stops[i - 1]]; PLANV = null; refreshNeeds(); break; }
+      case "generate": if (!S.stops.length) break; S.navStep = 0; S.navStart = Date.now(); PLANV = null; go("plan"); break;
+      case "keep": { const st = S.stops.find(x => (x.type === "store" ? x.id : "svc:" + x.kind) === d.id); if (st) st.pinned = true; compute(); refreshPlanView(); break; }
+      case "next": { const n = allSteps().length; S.navStep = Math.min(n, S.navStep + 1); follow = true; refreshPlanView(true); break; }
+      case "prev": S.navStep = Math.max(0, S.navStep - 1); follow = true; refreshPlanView(true); break;
+      case "jump": S.navStep = +d.i; follow = true; refreshPlanView(true); break;
+      case "jumpLeg": { const k = allSteps().findIndex(s => s.leg === +d.i); if (k >= 0) { S.navStep = k; follow = true; refreshPlanView(true); } break; }
+      case "repeat": { const st = allSteps()[S.navStep]; if (st) { speak(st.text, true); buzz(); } break; }
+      case "newRoute": S.stops = []; S.navStep = 0; S.exp = []; S.navStart = null; PLANV = null; go("needs"); break;
+      case "delExp": S.exp.splice(+d.i, 1); refreshPlanView(); break;
+      case "scanQR": openQR(); break;
+      case "qrClose": closeQR(); break;
+      case "pickPos": pickingPos = !pickingPos; if (IM) IM.pick(pickingPos); posMsg = pickingPos ? t("tapHelp") : ""; { const pc = $("#poscard"); if (pc) pc.innerHTML = posCard(); } break;
+      case "hereAt": { const p = WM_IPOS.posOfFeature(MODEL, d.id.startsWith("o:") ? "" : d.id); if (p) { setPos({ l: IM ? (p.feat.l && p.feat.l.includes(IM.level) ? IM.level : p.l) : p.l, x: p.x, y: p.y, src: "tap", label: t("nearShop", { n: p.label }) }); posMsg = t("posSet"); closeSheet(); } break; }
+      case "stepsToggle": {
+        if (stepsOn) { WM_IPOS.stopSteps(); stepsOn = false; posMsg = ""; }
+        else if (!S.ipos || S.ipos.mall !== S.mall) { posMsg = t("stepsNeedPos"); }
+        else { stepsOn = true; posMsg = t("stepsHelp"); WM_IPOS.steps(() => {
+          if (!PLANV) return; const steps = allSteps(), st = steps[Math.min(S.navStep, steps.length - 1)]; if (!st) return; const L = PLANV.legs[st.leg]; if (!L || !L.route) return;
+          if (stepAlong == null) stepAlong = WM_INDOOR.project(L.route, S.ipos).s;
+          stepAlong += S.needs.includes("wheel") ? 0.9 : S.needs.includes("walk") || S.needs.includes("senior") ? 0.55 : 0.7;
+          const q = WM_INDOOR.pointAt(L.route, stepAlong); if (q) setPos({ l: q.l, x: q.x, y: q.y, h: q.h, src: "steps", label: "" });
+        }, err => { stepsOn = false; posMsg = err === "denied" ? t("sensorDenied") : t("noSensor"); const pc = $("#poscard"); if (pc) pc.innerHTML = posCard(); }); }
+        const pc = $("#poscard"); if (pc) pc.innerHTML = posCard(); break;
+      }
+      case "gpsIn": {
+        if (gpsIn) { WM_IPOS.stopGps(); gpsIn = false; posMsg = ""; }
+        else { gpsIn = true; posMsg = t("gpsInHelp"); WM_IPOS.gps(MODEL, p => { if (p.acc > 25) { posMsg = t("gpsWeak", { m: Math.round(p.acc) }); const pc = $("#poscard"); if (pc) pc.innerHTML = posCard(); return; } const l = S.ipos && S.ipos.mall === S.mall ? S.ipos.l : (MODEL.levels.includes(0) ? 0 : MODEL.levels[0]); setPos({ l, x: p.x, y: p.y, acc: p.acc, h: p.h, src: "gps", label: "" }); }, err => { gpsIn = false; posMsg = err === "denied" ? t("svGpsDenied") : t("svGpsOff"); const pc = $("#poscard"); if (pc) pc.innerHTML = posCard(); }); }
+        const pc = $("#poscard"); if (pc) pc.innerHTML = posCard(); break;
+      }
+      case "svMode": S.svMode = d.m; save(); WM_STREET.setMode(d.m); document.querySelectorAll(".sv-modes [data-act=svMode]").forEach(x => { const on = x.dataset.m === d.m; x.classList.toggle("on", on); x.setAttribute("aria-checked", on); }); break;
       case "svRecenter": WM_STREET.recenter(); break;
+      case "svZin": WM_STREET.zoom(1); break;
+      case "svZout": WM_STREET.zoom(-1); break;
       case "sv3d": S.sv2d = !WM_STREET.toggle3d(); save(); break;
       case "svCompass": WM_STREET.compass(); break;
-      case "svGo": svGo(d.id); break;
-      case "svStop": if (S.screen === "nav") { S.mapMode = "route"; render(); break; } S.svTarget = null; save(); WM_STREET.setTarget(null); { const r = $("#svmalls"); if (r) r.innerHTML = svMallRows(); } break;
-      case "svSim": WM_STREET.simulate(); break;
-      case "svMode": S.svMode = d.m; save(); WM_STREET.setMode(d.m); document.querySelectorAll(".sv-modes [data-act=svMode]").forEach(x => { const on = x.dataset.m === d.m; x.classList.toggle("on", on); x.setAttribute("aria-checked", on); }); { const r = $("#svmalls"); if (r) r.innerHTML = svMallRows(); } break;
-      case "svTransit": { const tg = svTarget() || MALLS[S.mall]; window.open(`https://www.google.com/maps/dir/?api=1&destination=${tg.lat},${tg.lon}&travelmode=transit`, "_blank", "noopener"); break; }
-      case "svSimStop": WM_STREET.stopSim(); break;
-      case "svIndoor": { if (S.screen === "nav") { S.mapMode = "route"; render(); break; }
-        const id = (svInfo && svInfo.target && svInfo.target.id) || S.mall; if (id !== S.mall) setMall(id);
-        if (S.stops.length && hasPlan()) { compute(); S.navStart = S.navStart || Date.now(); S.mapMode = "route"; go("nav"); } else go(S.acc.first ? "needs" : "account"); break; }
-      case "osmLevel": WM_OSM.setLevel(+d.l); document.querySelectorAll("#osmbar button").forEach(x => { const on = x.dataset.l === d.l; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on); }); break;
-      case "osmMe": WM_OSM.locate(() => { const inf = $("#osminfo"); if (inf) inf.textContent = t("locFail"); }); break;
-      case "next": S.navStep++; S.mapFloor = null; focusStep(); render(); announceStep(true); break;
-      case "prev": S.navStep = Math.max(0, S.navStep - 1); S.mapFloor = null; focusStep(); render(); announceStep(true); break;
-      case "jump": S.navStep = +d.i; S.mapFloor = null; focusStep(); render(); announceStep(true); break;
-      case "repeat": { const st = curStep(); if (st) { speak(st.text, true); buzz(); } break; }
-      case "zin": case "zout": { const k = a === "zin" ? 0.75 : 1.33; const cx = VB.x + VB.w / 2, cy = VB.y + VB.h / 2; const w = Math.min(MAP_W * 1.4, Math.max(180, VB.w * k)), h = w * VB.h / VB.w; vbUser = true; VB = clampVB({ x: cx - w / 2, y: cy - h / 2, w, h }); setVB(); break; }
-      case "zreset": vbUser = false; fitVB(true); setVB(); break;
-      case "pickStart": picking = true; render(); break;
-      case "pickCancel": picking = false; render(); break;
-      case "closeSheet": closeSheet(); break;
-      case "goNow": rerouteFromHere([{ type: "store", name: d.k, spend: storeSpend(d.k), pinned: true }]); break;
-      case "goNowSvc": rerouteFromHere([{ type: "svc", kind: d.k, pinned: true }]); break;
-      case "addRoute": { const st = curStep(); const li = !st ? 0 : st.leg < 0 ? 0 : st.leg + (st.arrive ? 1 : 0);
-        const rest = (PLAN ? PLAN.ordered.slice(li) : S.stops).map(s => ({ type: s.type, name: s.name, kind: s.kind, spend: s.spend, pinned: true }));
-        rest.push({ type: "store", name: d.k, spend: storeSpend(d.k) }); rerouteFromHere(rest); break; }
-      case "newRoute": S.navStart = null; S.items = {}; S.stops = []; S.navStep = 0; S.start = { type: "entry" }; PLAN = null; go("needs"); break;
+      case "svItin": WM_STREET.selectItin(+d.i); break;
+      case "goInside": goInside(); break;
     }
   });
   document.addEventListener("change", e => {
     const el = e.target, a = el.dataset.act, d = el.dataset; if (!a) return;
-    if (a === "none" || a === "need") readAcc();
-    if (a === "none") { S.none = el.checked; if (el.checked) S.needs = []; else if (!S.needs.length) S.none = true; PLAN = null; render(); }
-    if (a === "need") { S.needs = el.checked ? [...new Set([...S.needs, d.k])] : S.needs.filter(x => x !== d.k); S.none = !S.needs.length; if (d.k === "blind" && el.checked) S.voice = true; if (d.k === "deaf" && el.checked) S.large = true; PLAN = null; render(); }
+    if (a === "langSel") { S.lang = el.value; readAcc(); PLANV = null; render(); }
+    if (a === "need") { readAcc(); S.needs = el.checked ? [...new Set([...S.needs, d.k])] : S.needs.filter(x => x !== d.k);
+      if (el.checked && d.k === "blind") S.voice = true; if (el.checked && d.k === "lowvision") { S.size = Math.max(S.size, 1); S.contrast = true; } if (el.checked && d.k === "deaf") S.vibrate = true; if (el.checked && d.k === "simple") { S.simple = true; S.size = Math.max(S.size, 1); }
+      PLANV = null; render(); }
     if (a === "disp") { S[d.k] = el.checked; readAcc(); render(); }
-    if (a === "langSel") { S.lang = el.value; readAcc(); if (PLAN) compute(); render(); }
-    if (a === "age") { S.acc.age = +el.value; save(); }
-    if (a === "city" && el.value !== "") { const c = CITIES[+el.value]; S.cityI = +el.value; S.me = { lat: c[1], lon: c[2] }; S.meSrc = "city"; const best = WESTFIELD.slice().sort((x, y) => km(S.me, MALLS[x]) - km(S.me, MALLS[y]))[0]; setMall(best); locMsg = t("locOk", { m: MALLS[best].name, d: km(S.me, MALLS[best]).toFixed(1) }); render(); }
-    if (a === "item") { const n = d.s, i = +d.i; const arr = new Set(S.items[n] || []); el.checked ? arr.add(i) : arr.delete(i); S.items[n] = [...arr];
-      const st = S.stops.find(x => x.type === "store" && x.name === n); if (st) st.spend = S.items[n].length ? Math.round(S.items[n].reduce((a, k) => a + PRODUCT_CATALOG[n][k][1], 0) * 100) / 100 : storeSpend(n);
-      compute(); render(); }
-    if (a === "spend") { S.stops[+d.i].spend = Math.max(0, Number(el.value) || 0); PLAN = null; save(); }
-    if (a === "num") { const lim = { time: [15, 240], budget: [0, 100000], maxStores: [1, 10], visit: [0, 120] }[d.k]; S[d.k] = Math.max(lim[0], Math.min(lim[1], Number(el.value) || lim[0])); el.value = S[d.k]; PLAN = null; save(); }
-    if (a === "from") { const v = el.value; S.start = v.startsWith("node:") ? { type: "node", id: v.slice(5) } : { type: v }; PLAN = null; save(); }
-    if (a === "to") { S.end = el.value; PLAN = null; save(); }
+    if (a === "age") { S.acc.age = el.value; if (el.value === "senior" && !S.simple) { S.simple = true; S.size = Math.max(S.size, 1); readAcc(); render(); } else save(); }
+    if (a === "spend") { const st = S.stops[+d.i]; if (st) st.spend = Math.max(0, Number(el.value) || 0); PLANV = null; save(); }
+    if (a === "num") { const lim = { time: [15, 300], budget: [0, 100000], maxStores: [1, 12], visit: [0, 120] }[d.k]; S[d.k] = Math.max(lim[0], Math.min(lim[1], Number(el.value) || lim[0])); el.value = S[d.k]; PLANV = null; save(); }
+    if (a === "from") { S.startEnt = el.value; PLANV = null; save(); }
+    if (a === "svDest") { S.svTarget = el.value; save(); WM_STREET.setTarget(svTarget()); }
+    if (a === "city" && el.value !== "") { const c = CITIES[+el.value]; S.me = { lat: c[1], lon: c[2] }; save(); render(); }
   });
   document.addEventListener("submit", e => {
     e.preventDefault();
-    if (e.target.id === "accForm") { if (validAcc()) go("geo"); else { render(); $(accErr.first ? "#first" : "#email")?.focus(); } }
-    if (e.target.id === "profForm") { if (validAcc()) { profMsg = t("saved"); render(); setTimeout(() => { profMsg = ""; }, 2500); } else render(); }
-    if (e.target.id === "expForm") { const a = parseFloat($("#ea").value); if (a > 0) { S.exp.push({ s: $("#es").value, a }); render(); } }
+    if (e.target.id === "accForm") { if (validAcc()) { accMsg = t("saved"); save(); go("mall"); setTimeout(() => { accMsg = ""; }, 3000); } else { render(); $("#email")?.focus(); } }
+    if (e.target.id === "expForm") { const v = parseFloat($("#ea").value); if (v > 0) { S.exp.push({ s: $("#es").value, a: v }); refreshPlanView(); } }
   });
   document.addEventListener("input", e => { const el = e.target;
-    if ((el.id === "first" || el.id === "email") && accErr[el.id]) { accErr[el.id] = ""; const er = $(el.id === "first" ? "#eFirst" : "#eEmail"); if (er) er.textContent = ""; el.setAttribute("aria-invalid", "false"); }
-    if (el.id === "mq") { S.mq = el.value; const r = $("#mrows"); if (r) r.innerHTML = mallRows(); save(); return; } if (el.dataset.act === "num" && el.dataset.k === "time") { const o = $("#timeV"); if (o) o.textContent = el.value + " " + t("min"); } });
-  document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
+    if (el.id === "mq") { S.mq = el.value; const r = $("#mrows"); if (r) r.innerHTML = mallList(); save(); }
+    if (el.dataset.act === "num" && el.dataset.k === "time") { const o = $("#timeV"); if (o) o.textContent = el.value + " min"; }
+    if (el.id === "email" && accErr.email) { accErr.email = ""; const er = $("#eEmail"); if (er) er.textContent = ""; } });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { if (qrOpen) closeQR(); else closeSheet(); } });
 
-  if ((S.screen === "plan" || S.screen === "nav") && (!S.stops.length || !hasPlan())) S.screen = "needs";
-  if (S.screen === "plan" || S.screen === "nav") compute();
   render();
 })();

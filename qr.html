@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where Mall – QR codes de repérage</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@600;700&family=Nunito+Sans:wght@400;700;800&display=swap">
+<style>
+  body { margin: 0; font-family: "Nunito Sans", system-ui, sans-serif; color: #1F1547; background: #F4F1FC; }
+  header { background: #2B1D63; color: #fff; padding: 20px 24px; }
+  h1 { font-family: Rubik, sans-serif; margin: 0 0 6px; font-size: 1.6em; }
+  header p { margin: 4px 0; color: #D8CFF5; max-width: 760px; }
+  main { padding: 20px 24px; }
+  .bar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; align-items: center; }
+  button, select { font: inherit; font-weight: 800; min-height: 44px; border-radius: 12px; border: 0; padding: 0 16px; background: #6D3FD8; color: #fff; cursor: pointer; }
+  select { background: #fff; color: #2B1D63; border: 2px solid #D9CCF8; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+  .card { background: #fff; border: 1px solid #E3DDF5; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; break-inside: avoid; }
+  .card svg { width: 180px; height: 180px; }
+  .card b { font-size: 1.05em; }
+  .card small { color: #4B4468; word-break: break-all; font-size: .72em; }
+  .brand { font-family: Rubik, sans-serif; font-weight: 700; color: #6D3FD8; }
+  .note { background: #fff; border-radius: 12px; padding: 10px 14px; border: 1px solid #E3DDF5; }
+  @media print { header, .bar, .note { display: none; } body { background: #fff; } main { padding: 0; } .card { border: 1px solid #999; } }
+</style>
+</head>
+<body>
+<header><h1>QR codes de repérage Where Mall</h1>
+<p>À imprimer et à coller à l’endroit indiqué (entrées, ascenseurs, accueil). Un visiteur qui scanne le code avec l’appareil photo de son téléphone ouvre Where Mall avec sa position exacte, sans GPS ni balise.</p>
+<p>Positions issues d’OpenStreetMap. Placez chaque code au plus près de l’objet indiqué.</p></header>
+<main>
+  <div class="bar"><label for="mall">Centre :</label><select id="mall"></select><button onclick="print()">Imprimer</button></div>
+  <p class="note" id="msg">Chargement…</p>
+  <div class="grid" id="grid"></div>
+</main>
+<script src="data.js"></script>
+<script src="indoor.js"></script>
+<script src="https://unpkg.com/qrcode-generator@1.4.4/qrcode.js"></script>
+<script>
+(async () => {
+  const q = new URLSearchParams(location.search), id = MALLS[q.get("mall")] ? q.get("mall") : "forum";
+  const sel = document.getElementById("mall"), grid = document.getElementById("grid"), msg = document.getElementById("msg");
+  sel.innerHTML = Object.keys(MALLS).map(k => `<option value="${k}" ${k === id ? "selected" : ""}>${MALLS[k].name}</option>`).join("");
+  sel.onchange = () => { location.search = "?mall=" + sel.value; };
+  const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const base = location.href.replace(/qr\.html.*$/, "");
+  try {
+    const m = MALLS[id];
+    const model = await WM_INDOOR.load({ id, name: m.name, lat: m.lat, lon: m.lon, bbox: m.bbox });
+    const lv = l => "niveau " + l;
+    const spots = [];
+    model.feats.forEach(f => {
+      if (!f.pt) return;
+      if (f.k === "ent") spots.push({ title: (f.n || "Entrée") + " · " + lv((f.l || [0])[0]), url: `${base}?mall=${id}&at=${f.id}` });
+      if (f.k === "info") spots.push({ title: (f.n || "Accueil") + " · " + lv((f.l || [0])[0]), url: `${base}?mall=${id}&at=${f.id}` });
+      if (f.k === "elev") (f.l || [0]).forEach(l => spots.push({ title: (f.n || "Ascenseur") + " · " + lv(l), url: `${base}?mall=${id}&pos=${l},${f.pt[0]},${f.pt[1]}` }));
+    });
+    if (!spots.length) { msg.textContent = "Aucune entrée, aucun ascenseur ni accueil n’est cartographié pour ce centre dans OpenStreetMap : impossible de placer des QR codes fiables."; return; }
+    msg.textContent = `${spots.length} QR codes pour ${m.name}.`;
+    grid.innerHTML = spots.map(s => { const qr = qrcode(0, "M"); qr.addData(s.url); qr.make(); return `<div class="card"><span class="brand">Where Mall</span>${qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true })}<b>${esc(s.title)}</b><small>${esc(s.url)}</small></div>`; }).join("");
+  } catch (e) { msg.textContent = "Impossible de charger le plan depuis OpenStreetMap pour l’instant. Réessayez plus tard."; }
+})();
+</script>
+</body>
+</html>

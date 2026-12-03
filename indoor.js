@@ -222,21 +222,29 @@ const WM_INDOOR = (() => {
     finally { clearTimeout(tm); }
   }
   async function liveOSM(m) {
-    const [w, s, e, n] = m.bbox, bb = `${s},${w},${n},${e}`;
-    const q = `[out:json][timeout:25];(way["indoor"](${bb});rel["indoor"](${bb});way["shop"](${bb});way["amenity"](${bb});rel["shop"](${bb});way["highway"~"^(steps|footway|pedestrian|corridor|elevator|path)$"]["level"](${bb});way["highway"="steps"](${bb});node["level"](${bb});node["highway"="elevator"](${bb});node["entrance"](${bb});node["door"](${bb});node["shop"](${bb});node["amenity"](${bb}););out body;>;out skel qt;`;
-    for (const u of OVERPASS) { try { return await fetchJSON(u, { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" } }, 25000); } catch (e) {} }
-    return await fetchJSON(`https://api.openstreetmap.org/api/0.6/map.json?bbox=${w},${s},${e},${n}`, {}, 30000);
+    const [w, s, e, n] = m.bbox;
+    try { return await fetchJSON(`https://api.openstreetmap.org/api/0.6/map.json?bbox=${w},${s},${e},${n}`, {}, 30000); } catch (err) {}
+    const bb = `${s},${w},${n},${e}`;
+    const q = `[out:json][timeout:25];(way["indoor"](${bb});rel["indoor"](${bb});way["shop"](${bb});way["amenity"](${bb});rel["shop"](${bb});way["highway"~"^(steps|footway|pedestrian|corridor|elevator|path)$"](${bb});node["level"](${bb});node["highway"="elevator"](${bb});node["entrance"](${bb});node["door"](${bb});node["shop"](${bb});node["amenity"](${bb}););out body;>;out skel qt;`;
+    for (const u of OVERPASS) { try { return await fetchJSON(u, { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" } }, 25000); } catch (err) {} }
+    throw new Error("osm");
   }
-  /* load(mall, {live}) → modèle. mall = {id, name, lat, lon, bbox:[ouest,sud,est,nord]} */
+  const CACHE_DAYS = 7, ckey = id => "wm-indoor-v1-" + id;
+  /* load(mall, {live}) → modèle. mall = {id, name, lat, lon, bbox:[ouest,sud,est,nord]}
+     Ordre : mémoire → cache du navigateur (7 jours) → instantané (m.snapshot, facultatif) → OpenStreetMap en direct */
   async function load(m, opts) {
     opts = opts || {};
     if (!opts.live && mem[m.id]) return mem[m.id];
     let model = null;
-    if (!opts.live) { try { model = await fetchJSON(`data/indoor/${m.id}.json`, {}, 15000); model.snapshot = true; } catch (e) { model = null; } }
+    if (!opts.live) {
+      try { const c = JSON.parse(localStorage.getItem(ckey(m.id)) || "null"); if (c && c.v === 1 && Date.now() - Date.parse(c.fetched) < CACHE_DAYS * 864e5) { model = c; model.cached = true; } } catch (e) {}
+      if (!model && m.snapshot) { try { model = await fetchJSON(m.snapshot, {}, 8000); model.snapshot = true; } catch (e) { model = null; } }
+    }
     if (!model) {
       const raw = await liveOSM(m);
       model = parse(raw, { id: m.id, name: m.name, lat: m.lat, lon: m.lon, radius: Math.max(150, (m.bbox[2] - m.bbox[0]) * 111320 * Math.cos(m.lat * Math.PI / 180) / 2 + 50) });
       model.live = true;
+      try { localStorage.setItem(ckey(m.id), JSON.stringify(model)); } catch (e) { try { Object.keys(localStorage).filter(k => k.startsWith("wm-indoor-")).forEach(k => localStorage.removeItem(k)); localStorage.setItem(ckey(m.id), JSON.stringify(model)); } catch (e2) {} }
     }
     return (mem[m.id] = model);
   }

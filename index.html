@@ -4,17 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#2B1D63">
+<meta name="description" content="Where Mall : GPS extérieur et plan intérieur réel des centres commerciaux, accessible à tous.">
 <title>Where Mall</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&family=Nunito+Sans:wght@400;600;700;800&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="app"><noscript>Where Mall a besoin de JavaScript.</noscript></div>
-<!-- Données (magasins réels, plan de démonstration) → textes → moteur (recherche, itinéraire) → plan OpenStreetMap → carte GPS de la rue → interface -->
+<!-- Données → textes → plan intérieur OpenStreetMap → carte intérieure → localisation intérieure → recherche et parcours → GPS extérieur → interface -->
 <script src="data.js"></script>
 <script src="i18n.js"></script>
+<script src="indoor.js"></script>
+<script src="imap.js"></script>
+<script src="ipos.js"></script>
 <script src="engine.js"></script>
-<script src="osm.js"></script>
 <script src="street.js"></script>
 <script src="app.js"></script>
 </body>
