@@ -64,7 +64,7 @@ const WM = (() => {
     const hit = word => { const w = norm(word); if (!w) return false; if (w.includes(" ")) return (" " + nq + " ").includes(" " + w + " "); return tokens.some(t => t === w || (t.length >= 3 && sing(t) === sing(w)) || (t.length >= 4 && w.length >= 4 && w.startsWith(t))); };
     const scores = new Map();
     const bump = (s, sc, why) => { const c = scores.get(s.id) || { s, score: 0, why: [] }; c.score = Math.max(c.score, sc); if (why && !c.why.includes(why)) c.why.push(why); scores.set(s.id, c); };
-    all.forEach(s => { const n = norm(s.name); if (n === nq) bump(s, 120); else if (n.includes(nq) || (nq.length >= 3 && nq.includes(n) && n.length >= 3) || tokens.some(t => t.length >= 3 && n.split(" ").some(w => w.startsWith(t)))) bump(s, 100); });
+    all.forEach(s => { const n = norm(s.name); if (n === nq) bump(s, 120); else if (n.includes(nq) || (nq.length >= 3 && nq.includes(n) && n.length >= 3) || tokens.some(t => t.length >= 4 && n.split(" ").some(w => w.startsWith(t)))) bump(s, 100); });
     Object.entries(BRANDS).forEach(([k, b]) => {
       if (!b.words.some(hit)) return;
       res.brands.push(k);
