@@ -24,6 +24,13 @@
     });
     const count = k => rows.filter(r => r.split("|")[k]).length;
     const levels = {}; rows.forEach(r => { const l = r.split("|")[10]; if (l !== "") levels[l] = (levels[l] || 0) + 1; });
+    if (q.has("stats")) {
+      const st = {}; const add = (k) => st[k] = (st[k] || 0) + 1;
+      ways.forEach(w => { const t = w.tags || {}; if (t.indoor) add("way indoor=" + t.indoor + (t.level != null ? " (level)" : "")); if (t.highway) add("way highway=" + t.highway + (t.level != null ? " (level)" : "") + (t.conveying ? " conveying" : "")); if (t.shop && t.indoor) add("way shop+indoor"); if (t.shop && !t.indoor) add("way shop"); if (t.building) add("way building=" + t.building); if (t["building:part"]) add("way building:part"); });
+      Object.values(nodes).forEach(n => { const t = n.tags || {}; if (t.highway === "elevator") add("node elevator"); if (t.door) add("node door"); if (t.entrance) add("node entrance=" + t.entrance); if (t.amenity === "toilets") add("node toilets"); if (t.shop) add("node shop" + (t.level != null ? " (level)" : "")); });
+      rels.forEach(r => { const t = r.tags || {}; add("rel " + (t.type || "") + (t.indoor ? " indoor=" + t.indoor : "") + (t.shop ? " shop" : "")); });
+      out.innerHTML = "<pre>" + Object.entries(st).sort((a, b) => b[1] - a[1]).map(([k, v]) => v + "  " + k).join("\n") + "</pre>"; return;
+    }
     out.innerHTML = `<p>Éléments : ${j.elements.length} · avec tags utiles : ${rows.length} · shop : ${count(5)} · amenity : ${count(6)} · indoor : ${count(7)} · niveaux : ${JSON.stringify(levels)}</p><pre>type+id|lat|lon|nœuds|name|shop|amenity|indoor|highway|conveying|level|level:ref|building|entrance|repeat_on|wheelchair|brand\n${rows.filter(r => full || /\|[^|]+\|/.test(r)).join("\n")}</pre>`;
   } catch (e) { out.textContent = "Erreur : " + e.message; }
 })();
