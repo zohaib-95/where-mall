@@ -690,3 +690,29 @@ body.contrast .sheet, body.contrast .gps-side, body.contrast .poscard, body.cont
 .imap-svg .im-ramp { vector-effect: non-scaling-stroke; stroke-width: 4px; }
 .imap-svg .im-foot { vector-effect: non-scaling-stroke; stroke-width: 5px; }
 .imap-svg .im-lbl { font-size: 2.4px; } .imap-svg .im-lbl.big { font-size: 2.9px; } .imap-svg .im-lbl.small { font-size: 2.1px; }
+/* Centre : cartes de choix + annuaire */
+.mall-pick { margin-bottom: 14px; }
+.mall-pick .maphead { gap: 10px; align-items: center; }
+.mall-pick .mq { flex: 1 1 220px; max-width: 360px; }
+.mallrow { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 8px; scroll-snap-type: x mandatory; }
+.mcard { flex: 0 0 200px; scroll-snap-align: start; text-align: left; display: flex; flex-direction: column; gap: 3px; background: var(--card); border: 1.5px solid var(--line); border-radius: 16px; padding: 12px; cursor: pointer; font: inherit; color: var(--ink); min-height: 44px; }
+.mcard small { color: var(--body); font-size: .85em; }
+.mcard .mall-ic { width: 32px; height: 32px; }
+.mcard.sel { border-color: var(--accent); box-shadow: 0 0 0 2px var(--mid); background: var(--soft); }
+.maphead h2 { display: flex; align-items: center; gap: 8px; font-size: 1.2em; margin: 0; }
+.split.centre .imap { height: calc(100vh - 380px); min-height: 380px; }
+.split.centre .mapcol { top: 146px; }
+.dirlist { max-height: calc(100vh - 470px); min-height: 220px; overflow: auto; margin-top: 8px; }
+.dirlist h3 { font-size: .95em; margin: 10px 0 4px; color: var(--deep); }
+.dirlist h3 small { color: var(--body); font-weight: 600; }
+.dirlist ul { list-style: none; padding: 0; margin: 0; }
+.dirlist li button { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 8px 4px; min-height: 44px; cursor: pointer; font: inherit; color: var(--ink); }
+.dirlist li button:hover { background: var(--soft); }
+.dirlist li small { margin-left: auto; color: var(--body); font-size: .82em; }
+/* Besoins : formulaire, sans grande carte */
+.needs-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.needs-main, .needs-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.needs-grid .bar.full { grid-column: 1 / -1; }
+.modal-box.wide { width: min(980px, 100%); max-height: 94vh; overflow: auto; }
+.modal-box.wide .imap { height: min(70vh, 640px); min-height: 320px; }
+@media (max-width: 900px) { .needs-grid { grid-template-columns: minmax(0, 1fr); } .split.centre .imap { height: 55vh; } .dirlist { max-height: 50vh; } }

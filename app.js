@@ -106,8 +106,8 @@
     <nav class="tabs" aria-label="${esc(t("tabsLabel"))}">${t("tabs").split("|").map((s, i) => `<button data-act="goto" data-to="${TABS[i]}" class="${i === idx ? "cur" : ""}" ${i === idx ? 'aria-current="page"' : ""}>${ic(TAB_IC[i])}<span>${esc(s)}</span>${TABS[i] === "needs" && S.stops.length ? `<i class="badge" aria-label="${esc(t("nStops", { n: S.stops.length }))}">${S.stops.length}</i>` : ""}</button>`).join("")}</nav>
     <p id="live" class="sr" aria-live="polite">${esc(liveMsg)}</p>`;
   }
-  let IM = null;
-  function teardown() { try { WM_STREET.destroy(); } catch (e) {} if (IM) { IM.destroy(); IM = null; } try { WM_IPOS.stopScan(); } catch (e) {} }
+  let IM = null, MAPID = "imap";
+  function teardown() { try { WM_STREET.destroy(); } catch (e) {} if (IM) { IM.destroy(); IM = null; } try { WM_IPOS.stopScan(); } catch (e) {} const mm = $("#mapModal"); if (mm) mm.remove(); }
   function render() {
     applyBody(); save(); teardown();
     const v = { home: vHome, account: vAccount, mall: vMall, needs: vNeeds, gps: vGps, plan: vPlan }[S.screen] || vHome;
@@ -175,18 +175,28 @@
     ids.sort((a, b) => S.me ? km(S.me, MALLS[a]) - km(S.me, MALLS[b]) : (FEATURED.indexOf(a) < 0 ? 99 : FEATURED.indexOf(a)) - (FEATURED.indexOf(b) < 0 ? 99 : FEATURED.indexOf(b)));
     if (!q) ids = ids.slice(0, 8);
     return ids.map(id => { const m = MALLS[id], d = S.me ? km(S.me, m) : null, on = id === S.mall;
-      return `<button class="mallc ${on ? "sel" : ""}" data-act="pickMall" data-id="${id}" aria-pressed="${on}"><span class="mall-ic">${ic("pin")}</span><span class="mall-t"><b>${esc(m.name)}</b><small>${esc(m.city)}${d != null ? " · " + t("kmAway", { d: kmTxt(d) }) : ""}${m.stores.length ? " · " + t("nOfficial", { n: m.stores.length }) : ""}</small></span>${on ? ic("check") : ""}</button>`; }).join("") || `<p class="empty">${esc(t("noRes"))}</p>`;
+      return `<button class="mcard ${on ? "sel" : ""}" data-act="pickMall" data-id="${id}" aria-pressed="${on}"><span class="mall-ic">${on ? ic("check") : ic("pin")}</span><b>${esc(m.name)}</b><small>${esc(m.city)}${d != null ? " · " + t("kmAway", { d: kmTxt(d) }) : ""}</small>${m.stores.length ? `<small>${esc(t("nOfficial", { n: m.stores.length }))}</small>` : ""}</button>`; }).join("") || `<p class="empty">${esc(t("noRes"))}</p>`;
   }
   function vMall() {
-    return `<div class="split">
-      <section class="mapcol"><div class="maphead"><h1>${esc(mallInfo().name)}</h1><span class="sub">${esc(mallInfo().city)}</span></div>${indoorBox("imap")}</section>
+    return `<section class="mall-pick"><div class="maphead"><h1>${esc(t("mallT"))}</h1><label class="sbar small mq">${ic("search")}<input id="mq" value="${esc(S.mq)}" placeholder="${esc(t("mallSearch"))}" aria-label="${esc(t("mallSearch"))}"></label><button class="btn ghost sm" data-act="locate">${ic("target")} ${esc(t("near"))}</button></div>
+      <div class="mallrow" id="mrows">${mallList()}</div></section>
+    <div class="split centre">
+      <section class="mapcol"><div class="maphead"><h2>${ic("layers")} ${esc(t("exploreT", { m: mallInfo().name }))}</h2></div>${indoorBox("imap")}</section>
       <aside class="sidecol">
-        <details class="panel" ${window.innerWidth > 900 ? "open" : ""}><summary>${ic("pin")} ${esc(t("changeMall"))}</summary>
-          <div class="mall-tools"><label class="sbar small mq">${ic("search")}<input id="mq" value="${esc(S.mq)}" placeholder="${esc(t("mallSearch"))}" aria-label="${esc(t("mallSearch"))}"></label><button class="btn ghost sm" data-act="locate">${ic("target")} ${esc(t("near"))}</button></div>
-          <div class="malls" id="mrows">${mallList()}</div></details>
-        <section class="panel" id="qual">${qualityCard()}</section>
+        <section class="panel dir"><h2>${ic("bag")} ${esc(t("dirT"))}</h2>
+          <label class="sbar small">${ic("search")}<input id="dq" placeholder="${esc(t("dirPh"))}" aria-label="${esc(t("dirPh"))}"></label>
+          <div id="dirList" class="dirlist">${dirHtml("")}</div></section>
+        <details class="panel" id="qualBox"><summary>${ic("info")} ${esc(t("dataT"))}</summary><div id="qual">${qualityCard()}</div></details>
         <div class="bar"><button class="btn" data-act="goto" data-to="needs">${ic("search")} ${esc(t("toNeeds"))}</button></div>
       </aside></div>`;
+  }
+  /* annuaire : boutiques placées sur le plan, classées par étage */
+  function dirHtml(q) {
+    if (!MODEL) return `<p class="sub">${esc(MODEL_ERR ? t("osmFail") : t("loadingPlan"))}</p>`;
+    const nq = WM.norm(q), list = STORES.filter(s => s.pos && (!nq || WM.norm(s.name + " " + catLabel(s.cat)).includes(nq)));
+    if (!list.length) return `<p class="empty">${esc(t("noRes"))}</p>`;
+    const groups = {}; list.forEach(s => { const k = s.pos.noLevel ? "?" : String(s.pos.l); (groups[k] = groups[k] || []).push(s); });
+    return Object.keys(groups).sort((a, b) => a === "?" ? 1 : b === "?" ? -1 : b - a).map(k => `<h3>${k === "?" ? esc(t("lvlNA")) : esc(lvl(+k))} <small>(${groups[k].length})</small></h3><ul>${groups[k].map(s => `<li><button data-act="dirPick" data-id="${esc(s.id)}"><span class="mini" style="--c:${(CATS[s.cat] || CATS.autre).color}"></span><b>${esc(s.name)}</b><small>${esc(catLabel(s.cat))}</small></button></li>`).join("")}</ul>`).join("");
   }
   function qualityCard() {
     if (MODEL_ERR) return `<h2>${ic("info")} ${esc(t("dataT"))}</h2><p class="note warn">${esc(t("osmFail"))}</p><button class="btn sm" data-act="reloadOsm">${ic("refresh")} ${esc(t("retry"))}</button>`;
@@ -209,7 +219,7 @@
   }
   function mountIndoor(id, extra) {
     const box = $("#" + id); if (!box) return Promise.resolve(null);
-    const scr = S.screen;
+    const scr = S.screen; MAPID = id;
     return ensureModel().then(model => {
       if (S.screen !== scr || !$("#" + id)) return null;
       if (!model.feats.length) { box.innerHTML = `<div class="osm-fail">${ic("layers")}<p>${esc(t("qNone"))}</p></div>`; return null; }
@@ -218,6 +228,7 @@
         onPick: f => openSheet(f), onTapEmpty: () => closeSheet(), onTapPoint: p => onMapPos(p), ...(extra || {}) });
       drawFloors(id);
       const ql = $("#qual"); if (ql) ql.innerHTML = qualityCard();
+      const dl = $("#dirList"); if (dl) dl.innerHTML = dirHtml(($("#dq") || {}).value || "");
       return IM;
     }).catch(() => { const b = $("#" + id); if (b) b.innerHTML = `<div class="osm-fail">${ic("layers")}<p>${esc(t("osmFail"))}</p><button class="btn sm" data-act="reloadOsm">${ic("refresh")} ${esc(t("retry"))}</button></div>`; const ql = $("#qual"); if (ql) ql.innerHTML = qualityCard(); return null; });
   }
@@ -270,16 +281,16 @@
     return opts.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`).join("");
   }
   function vNeeds() {
-    return `<div class="split">
-      <section class="mapcol"><div class="maphead"><h1>${esc(t("needsT"))}</h1><span class="sub">${esc(mallInfo().name)}</span></div>${indoorBox("imap")}</section>
-      <aside class="sidecol" id="np">
-        <section class="panel"><h2>${ic("search")} ${esc(t("searchT"))}</h2>
+    return `<div class="maphead"><h1>${esc(t("needsT"))}</h1><span class="sub">${esc(mallInfo().name)}</span></div>
+    <div class="needs-grid" id="np">
+        <div class="needs-main"><section class="panel"><h2>${ic("search")} ${esc(t("searchT"))}</h2>
           <form class="sbar" id="sform" role="search"><input id="q" autocomplete="off" value="${esc(S.q)}" placeholder="${esc(t("searchPh"))}" aria-label="${esc(t("searchPh"))}" aria-autocomplete="list" aria-controls="sugg"><button class="btn" type="submit">${esc(t("searchBtn"))}</button><ul id="sugg" class="sugg" role="listbox" hidden></ul></form>
           <div class="chips">${POPULAR[S.lang].map(p => `<button class="chip" data-act="quick" data-q="${esc(p)}">${esc(p)}</button>`).join("")}</div>
           <div class="chips svcs">${["wc", "food", "atm", "info", "lift", "exit"].map(k => { const st = { type: "svc", kind: k }; return `<button class="chip ${hasStop(st) ? "on" : ""}" aria-pressed="${hasStop(st)}" data-act="toggleStop" data-type="svc" data-k="${k}">${hasStop(st) ? ic("check") : ic("plus")} ${esc(SERVICES[k][S.lang])}</button>`; }).join("")}</div>
           <div id="results" aria-live="polite">${results()}</div>
         </section>
-        <section class="panel"><h2>${ic("bag")} ${esc(t("myStops", { n: S.stops.length }))}</h2><div id="stopsBox">${stopsHtml()}</div></section>
+        </div><div class="needs-side">
+        <section class="panel" id="stopsPanel"><h2>${ic("bag")} ${esc(t("myStops", { n: S.stops.length }))}</h2><div id="stopsBox">${stopsHtml()}</div></section>
         <section class="panel"><h2>${ic("clock")} ${esc(t("limitsT"))}</h2>
           <div class="field"><label for="time">${esc(t("time"))}</label><div class="range"><input id="time" type="range" min="15" max="300" step="5" value="${S.time}" data-act="num" data-k="time"><b id="timeV">${S.time} min</b></div></div>
           <div class="grid2"><div class="field"><label for="budget">${esc(t("budget"))} (€)</label><input id="budget" type="number" min="0" step="5" inputmode="numeric" value="${S.budget}" data-act="num" data-k="budget"></div>
@@ -287,13 +298,13 @@
           <div class="field"><label for="visit">${esc(t("visit"))}</label><input id="visit" type="number" min="0" max="120" value="${S.visit}" data-act="num" data-k="visit"></div>
           <div class="field"><label for="from">${esc(t("from"))}</label><select id="from" data-act="from">${startOptions()}</select></div></div>
         </section>
-        <div class="bar sticky"><button class="btn big" data-act="generate" ${S.stops.length ? "" : "disabled"}>${ic("route")} ${esc(t("generate"))}</button></div>
-      </aside></div>`;
+        </div><div class="bar sticky full"><button class="btn big" data-act="generate" ${S.stops.length ? "" : "disabled"}>${ic("route")} ${esc(t("generate"))}</button></div>
+      </div>`;
   }
-  function refreshNeeds() { const r = $("#results"); if (r) r.innerHTML = results(); const b = $("#stopsBox"); if (b) b.innerHTML = stopsHtml(); const h = $("#np .panel:nth-child(2) h2"); if (h) h.innerHTML = `${ic("bag")} ${esc(t("myStops", { n: S.stops.length }))}`; const g = $("[data-act=generate]"); if (g) g.disabled = !S.stops.length; document.querySelectorAll(".svcs [data-act=toggleStop]").forEach(btn => { const on = hasStop({ type: "svc", kind: btn.dataset.k }); btn.classList.toggle("on", on); btn.setAttribute("aria-pressed", on); btn.innerHTML = `${on ? ic("check") : ic("plus")} ${esc(SERVICES[btn.dataset.k][S.lang])}`; }); updBadge(); highlightResults(); save(); }
+  function refreshNeeds() { const r = $("#results"); if (r) r.innerHTML = results(); const b = $("#stopsBox"); if (b) b.innerHTML = stopsHtml(); const h = $("#stopsPanel h2"); if (h) h.innerHTML = `${ic("bag")} ${esc(t("myStops", { n: S.stops.length }))}`; const g = $("[data-act=generate]"); if (g) g.disabled = !S.stops.length; document.querySelectorAll(".svcs [data-act=toggleStop]").forEach(btn => { const on = hasStop({ type: "svc", kind: btn.dataset.k }); btn.classList.toggle("on", on); btn.setAttribute("aria-pressed", on); btn.innerHTML = `${on ? ic("check") : ic("plus")} ${esc(SERVICES[btn.dataset.k][S.lang])}`; }); updBadge(); highlightResults(); save(); }
   function updBadge() { const tb = document.querySelector(".tabs [data-to=needs]"); if (tb) { const bd = tb.querySelector(".badge"); if (bd) bd.remove(); if (S.stops.length) tb.insertAdjacentHTML("beforeend", `<i class="badge" aria-label="${esc(t("nStops", { n: S.stops.length }))}">${S.stops.length}</i>`); } }
   function highlightResults() { if (!IM || !lastRes) return; IM.highlight(lastRes.stores.filter(x => x.s.feat).slice(0, 30).map(x => x.s.feat.id)); }
-  function mountNeeds() { mountIndoor("imap").then(() => { const r = $("#results"); if (r) r.innerHTML = results(); const f = $("#from"); if (f) f.innerHTML = startOptions(); const b = $("#stopsBox"); if (b) b.innerHTML = stopsHtml(); highlightResults(); }); }
+  function mountNeeds() { ensureModel().catch(() => {}).then(() => { const r = $("#results"); if (r) r.innerHTML = results(); const f = $("#from"); if (f) f.innerHTML = startOptions(); const b = $("#stopsBox"); if (b) b.innerHTML = stopsHtml(); highlightResults(); }); }
   let suggIdx = -1;
   function bindSearch() {
     const q = $("#q"), list = $("#sugg"); if (!q) return;
@@ -305,6 +316,16 @@
     q.addEventListener("keydown", e => { const li = [...list.querySelectorAll("li")]; if (list.hidden || !li.length) return; if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); suggIdx = (suggIdx + (e.key === "ArrowDown" ? 1 : -1) + li.length) % li.length; li.forEach((x, i) => x.classList.toggle("act", i === suggIdx)); q.setAttribute("aria-activedescendant", "sg" + suggIdx); } if (e.key === "Enter" && suggIdx >= 0) { e.preventDefault(); q.value = li[suggIdx].dataset.v; list.hidden = true; run(q.value); } if (e.key === "Escape") list.hidden = true; });
     list.addEventListener("mousedown", e => { const li = e.target.closest("li"); if (li) { e.preventDefault(); q.value = li.dataset.v; list.hidden = true; run(q.value); } });
     $("#sform").addEventListener("submit", e => { e.preventDefault(); list.hidden = true; run(q.value); });
+  }
+
+  function openMapModal(s) {
+    if (IM) { IM.destroy(); IM = null; }
+    const old = $("#mapModal"); if (old) old.remove();
+    const w = document.createElement("div"); w.id = "mapModal"; w.className = "modal";
+    w.innerHTML = `<div class="modal-box wide" role="dialog" aria-modal="true" aria-labelledby="mmT"><div class="sheet-h"><b id="mmT">${ic("pin")} ${esc(s.name)} · ${esc(s.levels ? s.levels.map(lvl).join(", ") : "")}</b><button class="icb sm" data-act="mapClose" aria-label="${esc(t("close"))}">${ic("x")}</button></div>${indoorBox("mimap")}</div>`;
+    document.body.appendChild(w);
+    mountIndoor("mimap", { level: s.pos ? s.pos.l : undefined }).then(im => { if (im) { im.select(s.feat); drawFloors("mimap"); openSheet(s.feat); } });
+    const c = w.querySelector("[data-act=mapClose]"); if (c) c.focus();
   }
 
   /* ---------- Calcul du parcours ---------- */
@@ -463,7 +484,7 @@
     S.ipos = { mall: S.mall, l: p.l, x: p.x, y: p.y, src: p.src, label: p.label || "", acc: p.acc, h: p.h, at: Date.now() };
     if (p.src !== "steps") stepAlong = null;
     save();
-    if (IM) { if (IM.level !== p.l && p.src !== "gps") { IM.setLevel(p.l); drawFloors("imap"); } IM.setMe({ l: p.l, x: p.x, y: p.y, h: p.h, acc: p.acc, src: p.src }); }
+    if (IM) { if (IM.level !== p.l && p.src !== "gps") { IM.setLevel(p.l); drawFloors(MAPID); } IM.setMe({ l: p.l, x: p.x, y: p.y, h: p.h, acc: p.acc, src: p.src }); }
     const pc = $("#poscard"); if (pc) pc.innerHTML = posCard();
     if (S.screen === "plan") followPos(p);
   }
@@ -504,7 +525,7 @@
     IM.setRoute(L && L.route ? L.route : null);
     IM.setStops(PLANV.legs.map((x, k) => ({ l: x.stop.to.l, x: x.stop.to.x, y: x.stop.to.y, n: k + 1 })));
     if (st && IM.level !== st.l) IM.setLevel(st.l);
-    drawFloors("imap");
+    drawFloors(MAPID);
     if (S.ipos && S.ipos.mall === S.mall) IM.setMe({ l: S.ipos.l, x: S.ipos.x, y: S.ipos.y, h: S.ipos.h, acc: S.ipos.acc, src: S.ipos.src });
     if (st && follow) { if (S.simple || st.kind === "go" || st.kind === "arrive") IM.focus(st.at, S.simple ? 45 : 60); else IM.focus(st.at, 50); }
   }
@@ -566,13 +587,15 @@
       case "pickMall": setMall(d.id); save(); render(); break;
       case "locate": locate(); break;
       case "reloadOsm": MODEL = null; MODEL_FOR = null; ROUTER = null; PLANV = null; teardown(); const box = $("#imap"); if (box) box.innerHTML = `<div class="sv-loading">${ic("layers")}<p>${esc(t("loadingPlan"))}</p></div>`; ensureModel(true).then(() => render()).catch(() => render()); break;
-      case "floor": if (IM) { IM.setLevel(+d.l); follow = false; drawFloors("imap"); } break;
+      case "floor": if (IM) { IM.setLevel(+d.l); follow = false; drawFloors(MAPID); } break;
       case "imZin": IM && IM.zoomIn(); follow = false; break;
       case "imZout": IM && IM.zoomOut(); follow = false; break;
       case "imFit": follow = true; if (IM) { if (S.screen === "plan" && PLANV) syncPlanMap(); else IM.fit(); } break;
       case "closeSheet": closeSheet(); break;
       case "quick": S.q = d.q; const q = $("#q"); if (q) q.value = d.q; refreshNeeds(); break;
-      case "locate1": { const s = STORES.find(x => x.id === d.id); if (s && s.feat && IM) { IM.select(s.feat); drawFloors("imap"); openSheet(s.feat); if (window.innerWidth < 900) $(".mapcol").scrollIntoView({ behavior: "smooth" }); } break; }
+      case "locate1": { const s = STORES.find(x => x.id === d.id); if (!s || !s.feat) break; if (IM && S.screen !== "needs") { IM.select(s.feat); drawFloors(MAPID); openSheet(s.feat); break; } openMapModal(s); break; }
+      case "mapClose": { if (IM) { IM.destroy(); IM = null; } const mm = $("#mapModal"); if (mm) mm.remove(); refreshNeeds(); break; }
+      case "dirPick": { const s = STORES.find(x => x.id === d.id); if (s && s.feat && IM) { IM.select(s.feat); drawFloors(MAPID); openSheet(s.feat); if (window.innerWidth < 900) $(".mapcol").scrollIntoView({ behavior: "smooth" }); } break; }
       case "toggleStop": {
         const st = d.type === "store" ? (() => { const s = STORES.find(x => x.id === d.id); return s ? { type: "store", id: s.id, name: s.name, spend: 0 } : null; })() : { type: "svc", kind: d.k };
         if (!st) break;
@@ -644,10 +667,11 @@
     if (e.target.id === "expForm") { const v = parseFloat($("#ea").value); if (v > 0) { S.exp.push({ s: $("#es").value, a: v }); refreshPlanView(); } }
   });
   document.addEventListener("input", e => { const el = e.target;
+    if (el.id === "dq") { const dl = $("#dirList"); if (dl) dl.innerHTML = dirHtml(el.value); }
     if (el.id === "mq") { S.mq = el.value; const r = $("#mrows"); if (r) r.innerHTML = mallList(); save(); }
     if (el.dataset.act === "num" && el.dataset.k === "time") { const o = $("#timeV"); if (o) o.textContent = el.value + " min"; }
     if (el.id === "email" && accErr.email) { accErr.email = ""; const er = $("#eEmail"); if (er) er.textContent = ""; } });
-  document.addEventListener("keydown", e => { if (e.key === "Escape") { if (qrOpen) closeQR(); else closeSheet(); } });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { if (qrOpen) closeQR(); else if ($("#mapModal")) { const c = $("#mapModal [data-act=mapClose]"); if (c) c.click(); } else closeSheet(); } });
 
   render();
 })();
