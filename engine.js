@@ -74,6 +74,9 @@ const WM = (() => {
     Object.entries(CATS).forEach(([k, c]) => { if (hit(c.fr) || hit(c.en) || hit(c.es) || hit(k)) { res.cats.push(k); all.filter(s => s.cat === k).forEach(s => bump(s, 60, "cat:" + k)); } });
     Object.entries(SERVICES).forEach(([k, sv]) => { if (sv.words.some(hit)) res.services.push(k); });
     if (res.services.includes("food")) all.filter(s => s.cat === "resto").forEach(s => bump(s, 65, "cat:resto"));
+    /* une même enseigne cartographiée plusieurs fois (même nom) n'apparaît qu'une fois : on garde la meilleure fiche */
+    const byName = new Map(); [...scores.values()].forEach(x => { const k = key(x.s.name), o = byName.get(k); if (!o || x.score > o.score || (x.score === o.score && (x.s.feat && x.s.feat.k === "room") && !(o.s.feat && o.s.feat.k === "room"))) byName.set(k, x); });
+    scores.clear(); byName.forEach(x => scores.set(x.s.id, x));
     res.stores = [...scores.values()].sort((a, b) => b.score - a.score || (!!b.s.pos - !!a.s.pos) || a.s.name.localeCompare(b.s.name, "fr"));
     return res;
   }
