@@ -33,6 +33,7 @@
     back: '<path d="M15 5l-7 7 7 7"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', check: '<path d="m5 12 5 5 9-10"/>', up: '<path d="m6 15 6-6 6 6"/>',
     vol: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9a4 4 0 0 1 0 6"/>', contrast: '<circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16z" fill="currentColor"/>',
     clock: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>', euro: '<path d="M17 6.5A6 6 0 1 0 17 17.5M5 10h8M5 14h8"/>', bag: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8a3 3 0 0 1 6 0"/>',
+    compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>', tl: '<path d="M9 14 4 9l5-5"/><path d="M4 9h9a6 6 0 0 1 6 6v5"/>', tr: '<path d="m15 14 5-5-5-5"/><path d="M20 9h-9a6 6 0 0 0-6 6v5"/>',
     walk: '<circle cx="13" cy="4" r="1.6"/><path d="M10 21l2-6 3 3v3M9 12l2-4 4 2 2 3M11 8l-3 3"/>', globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 2.5 14.5 0 17M12 3.5c-2.5 2.5-2.5 14.5 0 17"/>'
   };
   const TABS = ["geo", "account", "mall", "needs", "plan", "nav"], TAB_IC = ["target", "user", "pin", "search", "route", "map"];
@@ -70,8 +71,10 @@
     applyBody(); save();
     const v = { home: vHome, geo: vGeo, account: vAccount, mall: vMall, needs: vNeeds, plan: vPlan, nav: vNav, profile: vProfile }[S.screen] || vHome;
     if (typeof WM_OSM !== "undefined") WM_OSM.destroy();
+    if (typeof WM_STREET !== "undefined") WM_STREET.destroy();
     $("#app").innerHTML = topbar() + `<main class="screen s-${S.screen}">${v()}</main>`;
-    if (S.screen === "nav") { if (S.mapMode === "osm") { mountOsm(); bindDest(); } else mountMap(); announceStep(false); }
+    if (S.screen === "geo") mountStreet();
+    if (S.screen === "nav") { const mm = mapMode(); if (mm === "osm") { mountOsm(); bindDest(); } else if (mm === "street") { mountStreet(); bindDest(); } else mountMap(); announceStep(false); }
     if (S.screen === "needs") bindSearch();
   }
   function go(screen) { S.screen = screen; render(); window.scrollTo(0, 0); const h = $("main h1"); if (h) { h.setAttribute("tabindex", "-1"); h.focus({ preventScroll: true }); } }
@@ -84,7 +87,7 @@
       <h1 class="appname">Where Mall</h1>
       <p class="slogan">${esc(t("slogan"))}</p>
       <p class="func">${esc(t("heroP"))}</p>
-      <div class="hero-cta"><button class="btn big" data-act="startFlow">${esc(t("start"))}</button>${S.stops.length ? `<button class="btn ghost big" data-act="resume">${esc(t("resume"))}</button>` : ""}</div>
+      <div class="hero-cta"><button class="btn big" data-act="startFlow">${esc(t("start"))}</button><button class="btn ghost big" data-act="goto" data-to="geo">${ic("compass")} ${esc(t("svOpen"))}</button>${S.stops.length ? `<button class="btn ghost big" data-act="resume">${esc(t("resume"))}</button>` : ""}</div>
     </section>
     <section class="feats">
       <div class="feat">${ic("search")}<p><b>${esc(t("fT1"))}</b>${esc(t("f1"))}</p></div>
@@ -96,17 +99,87 @@
 
   /* ---------- Page 2 : localisation ---------- */
   function vGeo() {
-    const near = S.me ? WESTFIELD.map(id => ({ id, d: km(S.me, MALLS[id]) })).sort((a, b) => a.d - b.d)[0] : null;
-    return `<section class="geo-page">
-      <div class="geo-art" aria-hidden="true"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="92" fill="var(--soft)"/><circle cx="100" cy="100" r="62" fill="none" stroke="var(--accent)" stroke-width="2" stroke-dasharray="5 7" opacity=".6"/><path d="M100 156s-34-30-34-58a34 34 0 0 1 68 0c0 28-34 58-34 58z" fill="var(--accent)"/><circle cx="100" cy="96" r="13" fill="var(--paper)"/>${S.me ? `<circle class="geo-ping" cx="100" cy="96" r="11" fill="none" stroke="var(--accent)" stroke-width="3"/>` : ""}</svg></div>
-      <h1>${esc(t("geoT"))}</h1>
-      <p class="lead">${esc(t("geoD"))}</p>
-      <ul class="why-list"><li>${ic("pin")}${esc(t("geoW1"))}</li><li>${ic("route")}${esc(t("geoW2"))}</li><li>${ic("check")}${esc(t("geoW3"))}</li></ul>
-      ${near ? `<p class="note ok" role="status">${esc(t("locOk", { m: MALLS[near.id].name, d: near.d < 10 ? near.d.toFixed(1) : Math.round(near.d) }))}</p>` : locMsg ? `<p class="note ${locMsg === t("locFail") ? "warn" : ""}" role="status">${esc(locMsg)}</p>` : ""}
-      ${locMsg === t("locFail") ? `<div class="field city"><label for="city">${esc(t("cityPick"))}</label><select id="city" data-act="city"><option value="">—</option>${CITIES.map((c, i) => `<option value="${i}" ${S.cityI === i ? "selected" : ""}>${esc(c[0])}</option>`).join("")}</select></div>` : ""}
-      <div class="geo-cta">${S.me ? "" : `<button class="btn big" data-act="locate">${ic("target")} ${esc(t("geoBtn"))}</button>`}<button class="btn ${S.me ? "big" : "ghost big"}" data-act="goto" data-to="account">${esc(S.me ? t("next") : t("geoSkip"))}</button></div>
-      <p class="note tiny">${esc(t("geoPriv"))}</p>
+    return `<section class="street-page">
+      <div class="sv-head"><h1>${esc(t("svT"))}</h1><p class="lead">${esc(t("svD"))}</p></div>
+      ${streetBlock()}
+      <div class="sv-side">
+        <h2>${ic("pin")} ${esc(t("svMalls"))}</h2>
+        <div id="svmalls" class="sv-list">${svMallRows()}</div>
+        ${locMsg === t("locFail") || svGps === "denied" || svGps === "off" ? `<div class="field city"><label for="city">${esc(t("cityPick"))}</label><select id="city" data-act="city"><option value="">—</option>${CITIES.map((c, i) => `<option value="${i}" ${S.cityI === i ? "selected" : ""}>${esc(c[0])}</option>`).join("")}</select></div>` : ""}
+        <div class="geo-cta"><button class="btn big" data-act="goto" data-to="account">${esc(t("next"))}</button></div>
+        <p class="note tiny">${esc(t("geoPriv"))}</p>
+      </div>
     </section>`;
+  }
+
+  /* ---------- Carte GPS de la rue (street.js) ---------- */
+  let svGps = "wait", svInfo = null, svLastList = 0;
+  const svSpeed = () => S.needs.includes("wheel") ? 1.0 : (S.needs.includes("senior") || S.needs.includes("walk")) ? 0.9 : 1.3;
+  const svTarget = () => { const id = S.screen === "nav" ? S.mall : S.svTarget; return id && MALLS[id] ? { id, name: MALLS[id].name, lat: MALLS[id].lat, lon: MALLS[id].lon } : null; };
+  function svMallRows() {
+    const tg = svTarget();
+    const ids = WESTFIELD.slice().sort((a, b) => S.me ? km(S.me, MALLS[a]) - km(S.me, MALLS[b]) : 0);
+    return ids.map(id => { const m = MALLS[id], d = S.me ? km(S.me, m) : null, on = tg && tg.id === id;
+      return `<div class="sv-row ${on ? "sel" : ""}"><span class="mall-ic">${ic("pin")}</span><span class="mall-t"><b>${esc(m.name)}</b><small>${esc(m.city)}${d != null ? " · " + t("kmAway", { d: d < 10 ? d.toFixed(1) : Math.round(d) }) : ""}${d != null && d < 8 ? " · " + t("svWalk", { n: Math.max(1, Math.round(d * 1000 / svSpeed() / 60)) }) : ""}</small></span>
+        <button class="btn sm ${on ? "ghost" : ""}" data-act="${on ? "svStop" : "svGo"}" data-id="${id}" aria-pressed="${!!on}">${on ? esc(t("svStop")) : ic("walk") + " " + esc(t("svGo"))}</button></div>`; }).join("");
+  }
+  function streetBlock() {
+    return `<div class="sv-wrap">
+      <div id="sv" class="sv-map" role="region" aria-label="${esc(t("svMap"))}"><div class="sv-loading">${ic("globe")}<p>${esc(t("svLoading"))}</p></div></div>
+      <div id="svtop" class="sv-top" aria-live="polite" hidden></div>
+      <div class="sv-ctl">
+        <button class="icb" data-act="svRecenter" aria-label="${esc(t("svRecenter"))}" title="${esc(t("svRecenter"))}">${ic("target")}</button>
+        <button class="icb sv-3d" data-act="sv3d" aria-label="${esc(t("sv3d"))}" title="${esc(t("sv3d"))}"><b id="sv3dl">${S.sv2d ? "2D" : "3D"}</b></button>
+        <button class="icb" data-act="svCompass" aria-label="${esc(t("svCompass"))}" title="${esc(t("svCompass"))}">${ic("compass")}</button>
+      </div>
+      <div id="svbot" class="sv-bot" role="status"><p class="sv-gps">${esc(t("svGpsWait"))}</p></div>
+    </div>
+    <p class="note tiny">${esc(t("svNote"))}</p>`;
+  }
+  const KIND_IC = { left: "tl", "slight left": "tl", "sharp left": "tl", right: "tr", "slight right": "tr", "sharp right": "tr", uturn: "back", arrive: "pin" };
+  function svPaint(i) {
+    svInfo = i; svGps = i.gps;
+    const top = $("#svtop"), bot = $("#svbot"); if (!top || !bot) return;
+    const rc = $("[data-act=svRecenter]"); if (rc) rc.classList.toggle("on", !i.follow);
+    const l3 = $("#sv3dl"); if (l3) l3.textContent = i.is3d ? "3D" : "2D";
+    const cp = $("[data-act=svCompass]"); if (cp) cp.classList.toggle("on", !!i.compass);
+    if (i.arrived && i.target) {
+      top.hidden = false; top.className = "sv-top done";
+      top.innerHTML = `<span class="sv-turn">${ic("check")}</span><div><p class="big">${esc(t("svArrived", { m: i.target.name }))}</p><button class="btn sm" data-act="svIndoor">${esc(t("svIndoor"))}</button></div>`;
+    } else if (i.route) {
+      top.hidden = false; top.className = "sv-top";
+      top.innerHTML = `<span class="sv-turn">${ic(KIND_IC[i.route.kind] || "up")}</span><div><p class="big">${esc(i.route.text)}</p>${i.route.straight ? `<small>${esc(t("svStraight"))}</small>` : ""}</div>`;
+    } else if (i.routing) { top.hidden = false; top.className = "sv-top"; top.innerHTML = `<span class="sv-turn">${ic("route")}</span><div><p class="big">${esc(t("svRouting"))}</p></div>`; }
+    else top.hidden = true;
+    const gpsTxt = i.gps === "ok" ? t("svGpsOk", { m: i.me && i.me.acc ? Math.round(i.me.acc) : "?" }) : i.gps === "denied" ? t("svGpsDenied") : i.gps === "off" ? t("svGpsOff") : t("svGpsWait");
+    let html = `<p class="sv-gps ${i.gps === "ok" ? "ok" : i.gps === "wait" ? "" : "warn"}"><i></i>${esc(i.sim ? t("svSimOn") : gpsTxt)}</p>`;
+    if (i.route && !i.arrived) {
+      const min = Math.max(1, Math.round(i.route.rem / svSpeed() / 60));
+      html += `<div class="sv-eta"><b>${esc(min >= 60 ? Math.floor(min / 60) + " h " + String(min % 60).padStart(2, "0") : min + " min")}</b><span>${esc(i.route.remTxt)} · ${esc(i.target.name)}</span></div>`;
+      html += `<div class="sv-acts"><button class="btn sm ${i.sim ? "ghost" : ""}" data-act="${i.sim ? "svSimStop" : "svSim"}">${ic(i.sim ? "x" : "walk")} ${esc(i.sim ? t("svSimStop") : t("svSim"))}</button>${S.screen === "geo" ? `<button class="btn sm ghost" data-act="svStop">${esc(t("svStop"))}</button>` : ""}</div>`;
+    } else if (!i.target && i.ready) html += `<p class="sv-hint">${esc(t("svPick"))}</p>`;
+    if (i.far && i.target && !i.arrived) html += `<p class="sv-hint">${esc(t("svFar"))} <a class="link" href="https://www.google.com/maps/dir/?api=1&amp;destination=${i.target.lat},${i.target.lon}&amp;travelmode=transit" target="_blank" rel="noopener">${esc(t("svTransit"))} ↗</a></p>`;
+    bot.innerHTML = html;
+  }
+  function mountStreet() {
+    const el = $("#sv"); if (!el || typeof WM_STREET === "undefined") return;
+    WM_STREET.mount(el, {
+      lang: S.lang, me: S.me, center: S.me || { lat: MALLS[S.mall].lat, lon: MALLS[S.mall].lon }, is3d: !S.sv2d, target: svTarget(),
+      malls: WESTFIELD.map(id => ({ id, name: MALLS[id].name, lat: MALLS[id].lat, lon: MALLS[id].lon })),
+      speak: txt => speak(txt), buzz,
+      onInfo: svPaint,
+      onPos: (lat, lon) => { S.me = { lat, lon }; S.meSrc = "gps"; locMsg = "";
+        if (Date.now() - svLastList > 8000) { svLastList = Date.now(); save(); const r = $("#svmalls"); if (r) r.innerHTML = svMallRows(); } },
+      onPick: id => svGo(id),
+      onArrive: () => buzz(),
+      onError: kind => { const m = $("#sv"); if (m) m.innerHTML = `<div class="osm-fail">${ic("globe")}<p>${esc(t(kind === "webgl" ? "svFailGl" : "svFail"))}</p>${svTarget() ? `<a class="btn sm" href="https://www.google.com/maps/dir/?api=1&amp;destination=${svTarget().lat},${svTarget().lon}&amp;travelmode=walking" target="_blank" rel="noopener">${esc(t("svGmaps"))} ↗</a>` : ""}</div>`; }
+    });
+  }
+  function svGo(id) {
+    if (S.screen === "nav") { if (id !== S.mall) return; }
+    else { S.svTarget = id; if (!S.stops.length) setMall(id); }
+    save(); WM_STREET.setTarget(svTarget());
+    const r = $("#svmalls"); if (r) r.innerHTML = svMallRows();
   }
 
   function miniMap() {
@@ -382,6 +455,7 @@
 
   /* ---------- Étape 5 : carte et navigation ---------- */
   let VB = { x: 0, y: 0, w: MAP_W, h: MAP_H };
+  const mapMode = () => S.mapMode || (S.me && S.meSrc === "gps" && km(S.me, MALLS[S.mall]) > 0.3 ? "street" : "route");
   function vNav() {
     if (!PLAN) compute();
     const steps = PLAN.steps, i = Math.min(S.navStep, steps.length - 1), st = steps[i];
@@ -392,8 +466,8 @@
       <section class="mapwrap">
         <form class="sbar small" id="dform" role="search"><input id="dq" autocomplete="off" placeholder="${esc(t("changeDest"))}" aria-label="${esc(t("changeDest"))}"><button class="btn" type="submit">${ic("search")}<span class="hide-s"> ${esc(t("searchBtn"))}</span></button></form>
         <div id="dres" class="dres" hidden></div>
-        <div class="modes" role="tablist" aria-label="${esc(t("legend"))}"><button role="tab" data-act="mapMode" data-m="route" aria-selected="${S.mapMode !== "osm"}" class="${S.mapMode !== "osm" ? "on" : ""}">${ic("route")} ${esc(t("modeRoute"))}</button><button role="tab" data-act="mapMode" data-m="osm" aria-selected="${S.mapMode === "osm"}" class="${S.mapMode === "osm" ? "on" : ""}">${ic("globe")} ${esc(t("modeOsm"))}</button></div>
-        ${S.mapMode === "osm" ? osmBlock() : `
+        <div class="modes" role="tablist" aria-label="${esc(t("legend"))}">${[["street", "walk", "modeStreet"], ["route", "route", "modeRoute"], ["osm", "globe", "modeOsm"]].map(([m, i, k]) => `<button role="tab" data-act="mapMode" data-m="${m}" aria-selected="${mapMode() === m}" class="${mapMode() === m ? "on" : ""}">${ic(i)} ${esc(t(k))}</button>`).join("")}</div>
+        ${mapMode() === "street" ? streetBlock() : mapMode() === "osm" ? osmBlock() : `
         <div class="floors" role="tablist">${mall().floors.map(f => `<button role="tab" data-act="floor" data-f="${f}" aria-selected="${f === curFloor()}" class="${f === curFloor() ? "on" : ""} ${floorHasRoute(f) ? "has" : ""}">${f}</button>`).join("")}</div>
         <div id="map" class="map ${picking ? "picking" : ""}" aria-label="${esc(t("demoMap"))}"></div>
         <div class="map-ctl"><button class="icb" data-act="zin" aria-label="${esc(t("zoomIn"))}">${ic("plus")}</button><button class="icb" data-act="zout" aria-label="${esc(t("zoomOut"))}">${ic("minus")}</button><button class="icb" data-act="zreset" aria-label="${esc(t("reset"))}">${ic("target")}</button></div>
@@ -617,6 +691,16 @@
       case "startNav": S.navStart = Date.now(); S.navStep = 0; S.mapFloor = null; vbUser = false; go("nav"); announceStep(true); break;
       case "floor": S.mapFloor = +d.f; render(); break;
       case "mapMode": S.mapMode = d.m; render(); break;
+      case "svRecenter": WM_STREET.recenter(); break;
+      case "sv3d": S.sv2d = !WM_STREET.toggle3d(); save(); break;
+      case "svCompass": WM_STREET.compass(); break;
+      case "svGo": svGo(d.id); break;
+      case "svStop": if (S.screen === "nav") { S.mapMode = "route"; render(); break; } S.svTarget = null; save(); WM_STREET.setTarget(null); { const r = $("#svmalls"); if (r) r.innerHTML = svMallRows(); } break;
+      case "svSim": WM_STREET.simulate(); break;
+      case "svSimStop": WM_STREET.stopSim(); break;
+      case "svIndoor": { if (S.screen === "nav") { S.mapMode = "route"; render(); break; }
+        const id = (svInfo && svInfo.target && svInfo.target.id) || S.mall; if (id !== S.mall) setMall(id);
+        if (S.stops.length && hasPlan()) { compute(); S.navStart = S.navStart || Date.now(); S.mapMode = "route"; go("nav"); } else go(S.acc.first ? "needs" : "account"); break; }
       case "osmLevel": WM_OSM.setLevel(+d.l); document.querySelectorAll("#osmbar button").forEach(x => { const on = x.dataset.l === d.l; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on); }); break;
       case "osmMe": WM_OSM.locate(() => { const inf = $("#osminfo"); if (inf) inf.textContent = t("locFail"); }); break;
       case "next": S.navStep++; S.mapFloor = null; focusStep(); render(); announceStep(true); break;
