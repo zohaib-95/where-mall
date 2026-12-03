@@ -485,8 +485,9 @@
         <div class="modes" role="tablist" aria-label="${esc(t("legend"))}">${[["street", "walk", "modeStreet"], ["route", "route", "modeRoute"], ["osm", "globe", "modeOsm"]].map(([m, i, k]) => `<button role="tab" data-act="mapMode" data-m="${m}" aria-selected="${mapMode() === m}" class="${mapMode() === m ? "on" : ""}">${ic(i)} ${esc(t(k))}</button>`).join("")}</div>
         ${mapMode() === "street" ? streetBlock() : mapMode() === "osm" ? osmBlock() : `
         <div class="floors" role="tablist">${mall().floors.map(f => `<button role="tab" data-act="floor" data-f="${f}" aria-selected="${f === curFloor()}" class="${f === curFloor() ? "on" : ""} ${floorHasRoute(f) ? "has" : ""}">${f}</button>`).join("")}</div>
-        <div id="map" class="map ${picking ? "picking" : ""}" aria-label="${esc(t("demoMap"))}"></div>
-        <div class="map-ctl"><button class="icb" data-act="zin" aria-label="${esc(t("zoomIn"))}">${ic("plus")}</button><button class="icb" data-act="zout" aria-label="${esc(t("zoomOut"))}">${ic("minus")}</button><button class="icb" data-act="zreset" aria-label="${esc(t("reset"))}">${ic("target")}</button></div>
+        <div class="mapbox"><div id="map" class="map ${picking ? "picking" : ""}" aria-label="${esc(t("demoMap"))}"></div>
+        <div class="map-ctl"><button class="icb" data-act="zin" aria-label="${esc(t("zoomIn"))}">${ic("plus")}</button><button class="icb" data-act="zout" aria-label="${esc(t("zoomOut"))}">${ic("minus")}</button></div></div>
+        <button class="btn sm ${S.planAll ? "" : "ghost"} plan-view" data-act="zreset" aria-pressed="${!!S.planAll}">${ic(S.planAll ? "target" : "globe")} ${esc(t(S.planAll ? "planFollow" : "planAll"))}</button>
         <div id="cont" class="cont"></div>
         ${picking ? `<div class="pickbar" role="status">${esc(t("tapMap"))} <button class="btn sm ghost" data-act="pickCancel">${esc(t("cancel"))}</button></div>` : ""}
         <div class="legend" aria-label="${esc(t("legend"))}"><span><i class="lg-you"></i>${esc(t("lgYou"))}</span><span><i class="lg-stop"></i>${esc(t("lgStop"))}</span><span><i class="lg-rt"></i>${esc(t("lgRoute"))}</span><span><b class="lg-c">A</b>${esc(t("lgLift"))}</span><span><b class="lg-c">E</b>${esc(t("lgEsc"))}</span><span><b class="lg-c">≡</b>${esc(t("lgStairs"))}</span><span><b class="lg-p">WC</b>${esc(SERVICES.wc[S.lang])}</span></div>
@@ -557,15 +558,40 @@
   const floorHasRoute = f => PLAN && PLAN.legs.some(L => (L.path || []).some(p => mall().graph.nodes[p.id].f === f));
 
   let vbUser = false;
+  /* limites du plan : on ne peut jamais dézoomer au-delà du plan entier, ni zoomer plus de 4× */
+  const PB = { x: 4, y: 4, w: MAP_W - 8, h: MAP_H - 8 };
+  const mapAsp = () => { const el = $("#map"); const r = el && el.getBoundingClientRect(); return r && r.width ? r.height / r.width : MAP_H / MAP_W; };
+  function fitAll() { const asp = mapAsp(); let w = PB.w, h = w * asp; if (h < PB.h) { h = PB.h; w = h / asp; } return { x: PB.x + PB.w / 2 - w / 2, y: PB.y + PB.h / 2 - h / 2, w, h }; }
+  function clampVB(v) {
+    const asp = mapAsp(), maxW = fitAll().w, minW = Math.max(150, maxW / 4);
+    const w = Math.min(maxW, Math.max(minW, v.w)), h = w * asp;
+    const cx = v.x + v.w / 2, cy = v.y + v.h / 2;
+    let x = cx - w / 2, y = cy - h / 2;
+    x = w >= PB.w ? PB.x + PB.w / 2 - w / 2 : Math.max(PB.x, Math.min(PB.x + PB.w - w, x));
+    y = h >= PB.h ? PB.y + PB.h / 2 - h / 2 : Math.max(PB.y, Math.min(PB.y + PB.h - h, y));
+    return { x, y, w, h };
+  }
+  /* vue « suivre l'étape » : cadre l'étape en cours avec la précédente et la suivante du même niveau */
+  function stepView() {
+    const st = curStep(), f = curFloor();
+    if (!st || st.f !== f || S.navStep >= PLAN.steps.length) return fitAll();
+    const i = PLAN.steps.indexOf(st), pts = [st.at];
+    [PLAN.steps[i - 1], PLAN.steps[i + 1]].forEach(o => { if (o && o.f === f) pts.push(o.at); });
+    const xs = pts.map(p => p.x), ys = pts.map(p => p.y), asp = mapAsp();
+    const bw = Math.max(...xs) - Math.min(...xs) + 260, bh = Math.max(...ys) - Math.min(...ys) + 220;
+    const w = Math.max(420, bw, bh / asp);
+    return clampVB({ x: (Math.max(...xs) + Math.min(...xs)) / 2 - w / 2, y: (Math.max(...ys) + Math.min(...ys)) / 2 - w * asp / 2, w, h: w * asp });
+  }
   function fitVB(force) {
-    const el = $("#map"); if (!el) return;
-    const r = el.getBoundingClientRect(); if (!r.width) return;
-    const asp = r.height / r.width;
-    if (force || !vbUser) {
-      const w = r.width < 600 ? 480 : MAP_W, h = w * asp;
-      const st = curStep(), fx = st && st.f === curFloor() ? st.at.x : MAP_W / 2, fy = st && st.f === curFloor() ? st.at.y : MAP_H / 2;
-      VB = clampVB(w >= MAP_W ? { x: 0, y: (MAP_H - h) / 2, w, h } : { x: fx - w / 2, y: fy - h / 2, w, h });
-    } else { VB = { ...VB, h: VB.w * asp }; }
+    const el = $("#map"); if (!el || !el.getBoundingClientRect().width) return;
+    VB = (force || !vbUser) ? (S.planAll ? fitAll() : stepView()) : clampVB(VB);
+  }
+  function zoomBy(k, cx, cy) {
+    const el = $("#map"); if (!el) return; const r = el.getBoundingClientRect();
+    const fx = cx == null ? 0.5 : (cx - r.left) / r.width, fy = cy == null ? 0.5 : (cy - r.top) / r.height;
+    const px = VB.x + fx * VB.w, py = VB.y + fy * VB.h, asp = mapAsp(), maxW = fitAll().w;
+    const w = Math.min(maxW, Math.max(Math.max(150, maxW / 4), VB.w * k)), h = w * asp;
+    vbUser = true; VB = clampVB({ x: px - fx * w, y: py - fy * h, w, h }); setVB();
   }
   function mountMap() {
     const el = $("#map"); if (!el) return;
@@ -573,28 +599,56 @@
     drawMap();
     let drag = null, pts = new Map(), pinch0 = null, moved = false;
     const toMap = (cx, cy) => { const r = el.getBoundingClientRect(); return { x: VB.x + (cx - r.left) / r.width * VB.w, y: VB.y + (cy - r.top) / r.height * VB.h }; };
-    el.addEventListener("pointerdown", e => { el.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = false; if (pts.size === 1) drag = { x: e.clientX, y: e.clientY, vb: { ...VB } }; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch0 = { d: Math.hypot(a.x - b.x, a.y - b.y), vb: { ...VB } }; } });
+    el.addEventListener("pointerdown", e => { el.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = false; if (pts.size === 1) drag = { x: e.clientX, y: e.clientY, vb: { ...VB } }; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch0 = { d: Math.hypot(a.x - b.x, a.y - b.y), w: VB.w }; drag = null; } });
     el.addEventListener("pointermove", e => {
       if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       const r = el.getBoundingClientRect();
-      if (pts.size === 2 && pinch0) { const [a, b] = [...pts.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); zoomAt(pinch0.vb, pinch0.d / d, (a.x + b.x) / 2, (a.y + b.y) / 2); moved = true; return; }
-      if (drag) { const dx = (e.clientX - drag.x) / r.width * drag.vb.w, dy = (e.clientY - drag.y) / r.height * drag.vb.h; if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 6) moved = true; vbUser = true; VB = clampVB({ ...drag.vb, x: drag.vb.x - dx, y: drag.vb.y - dy }); setVB(); }
+      if (pts.size === 2 && pinch0) { const [a, b] = [...pts.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (d > 10) zoomBy(pinch0.w * pinch0.d / d / VB.w, (a.x + b.x) / 2, (a.y + b.y) / 2); moved = true; return; }
+      if (drag) { const dx = (e.clientX - drag.x) / r.width * drag.vb.w, dy = (e.clientY - drag.y) / r.height * drag.vb.h; if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 6) { moved = true; vbUser = true; VB = clampVB({ ...drag.vb, x: drag.vb.x - dx, y: drag.vb.y - dy }); setVB(); } }
     });
     const end = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch0 = null; if (!pts.size) { if (!moved) tap(e); drag = null; } };
-    el.addEventListener("pointerup", end); el.addEventListener("pointercancel", e => { pts.delete(e.pointerId); drag = null; });
-    el.addEventListener("wheel", e => { e.preventDefault(); zoomAt({ ...VB }, e.deltaY > 0 ? 1.15 : 0.87, e.clientX, e.clientY); }, { passive: false });
-    function zoomAt(vb, k, cx, cy) { const r = el.getBoundingClientRect(); const px = vb.x + (cx - r.left) / r.width * vb.w, py = vb.y + (cy - r.top) / r.height * vb.h; const w = Math.min(MAP_W * 1.4, Math.max(180, vb.w * k)), h = w * vb.h / vb.w; vbUser = true; VB = clampVB({ x: px - (px - vb.x) * w / vb.w, y: py - (py - vb.y) * h / vb.h, w, h }); setVB(); }
+    el.addEventListener("pointerup", end); el.addEventListener("pointercancel", e => { pts.delete(e.pointerId); drag = null; pinch0 = null; });
+    el.addEventListener("wheel", e => { e.preventDefault(); zoomBy(e.deltaY > 0 ? 1.12 : 1 / 1.12, e.clientX, e.clientY); }, { passive: false });
     function tap(e) {
       const p = toMap(e.clientX, e.clientY);
       if (picking) { const id = WM.nearestNode(mall(), curFloor(), p.x, p.y); if (id) { S.start = { type: "node", id, from: "map" }; picking = false; S.navStep = 0; S.mapFloor = null; compute(); render(); } return; }
-      const hitEl = document.elementFromPoint(e.clientX, e.clientY); const g = hitEl && hitEl.closest && hitEl.closest("[data-store]");
+      const hitEl = document.elementFromPoint(e.clientX, e.clientY);
+      const sp = hitEl && hitEl.closest && hitEl.closest("[data-step]");
+      if (sp) { S.navStep = +sp.dataset.step; S.mapFloor = null; vbUser = false; render(); announceStep(true); return; }
+      const g = hitEl && hitEl.closest && hitEl.closest("[data-store]");
       if (g) openShop(+g.dataset.store);
     }
     el.addEventListener("keydown", e => { const g = e.target.closest("[data-store]"); if (g && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openShop(+g.dataset.store); } });
     bindDest();
   }
-  const clampVB = v => ({ ...v, x: Math.max(Math.min(0, (MAP_W - v.w) / 2) - v.w * 0.25, Math.min(Math.max(MAP_W - v.w, (MAP_W - v.w) / 2) + v.w * 0.25, v.x)), y: Math.max(Math.min(0, (MAP_H - v.h) / 2) - v.h * 0.25, Math.min(Math.max(MAP_H - v.h, (MAP_H - v.h) / 2) + v.h * 0.25, v.y)) });
-  function setVB() { const s = $("#map svg"); if (s) s.setAttribute("viewBox", `${VB.x} ${VB.y} ${VB.w} ${VB.h}`); }
+  function setVB() { const s = $("#map svg"); if (s) s.setAttribute("viewBox", `${VB.x} ${VB.y} ${VB.w} ${VB.h}`); layoutLabels(); }
+  /* étapes écrites sur le plan : une pastille numérotée par étape, et le texte placé à côté sans chevauchement */
+  function stepLabels() {
+    if (!PLAN) return "";
+    const f = curFloor(), cur = Math.min(S.navStep, PLAN.steps.length - 1), fin = S.navStep >= PLAN.steps.length;
+    return PLAN.steps.map((s, k) => s.f !== f ? "" : `<button type="button" class="spin ${k === cur && !fin ? "cur" : k < cur || fin ? "past" : ""}" data-step="${k}" data-x="${s.at.x}" data-y="${s.at.y}" aria-label="${esc(t("stepOf", { a: k + 1, b: PLAN.steps.length }))}">${k + 1}</button><div class="stag ${k === cur && !fin ? "cur" : k < cur || fin ? "past" : ""}" data-step="${k}" data-x="${s.at.x}" data-y="${s.at.y}"><b>${k + 1}</b> ${esc(s.text)}</div>`).join("");
+  }
+  function layoutLabels() {
+    const el = $("#map"), L = el && el.querySelector(".lbl"); if (!L) return;
+    const r = el.getBoundingClientRect(); if (!r.width) return;
+    const sc = r.width / VB.w, W = r.width, H = r.height, boxes = [];
+    const ctl = document.querySelector(".map-ctl"); if (ctl) { const c = ctl.getBoundingClientRect(); boxes.push({ x: c.left - r.left - 6, y: c.top - r.top - 6, w: c.width + 12, h: c.height + 12 }); }
+    const hit = b => b.x < 4 || b.y < 4 || b.x + b.w > W - 4 || b.y + b.h > H - 4 || boxes.some(o => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
+    const pos = n => ({ x: (+n.dataset.x - VB.x) * sc, y: (+n.dataset.y - VB.y) * sc });
+    const pins = [...L.querySelectorAll(".spin")];
+    pins.forEach(n => { const p = pos(n), out = p.x < -12 || p.y < -12 || p.x > W + 12 || p.y > H + 12; n.style.display = out ? "none" : ""; n.style.transform = `translate(${p.x}px,${p.y}px) translate(-50%,-50%)`; if (!out) boxes.push({ x: p.x - 13, y: p.y - 13, w: 26, h: 26 }); });
+    const tags = [...L.querySelectorAll(".stag")].sort((a, b) => (b.classList.contains("cur") - a.classList.contains("cur")) || (a.classList.contains("past") - b.classList.contains("past")) || (+a.dataset.step - +b.dataset.step));
+    tags.forEach(n => {
+      const p = pos(n); n.style.display = ""; n.style.visibility = "hidden"; n.style.transform = "translate(0,0)";
+      const w = n.offsetWidth, h = n.offsetHeight, isCur = n.classList.contains("cur");
+      const inView = p.x > -12 && p.y > -12 && p.x < W + 12 && p.y < H + 12;
+      const cands = [{ x: p.x + 18, y: p.y - h / 2 }, { x: p.x - 18 - w, y: p.y - h / 2 }, { x: p.x - w / 2, y: p.y - 18 - h }, { x: p.x - w / 2, y: p.y + 18 }, { x: p.x + 14, y: p.y - h - 10 }, { x: p.x - w - 14, y: p.y + 10 }];
+      let b = inView ? cands.map(c => ({ ...c, w, h })).find(c => !hit(c)) : null;
+      if (!b && isCur && inView) { const c = cands[2]; b = { x: Math.max(6, Math.min(W - w - 6, c.x)), y: c.y < 6 ? p.y + 18 : c.y, w, h }; }
+      if (!b) { n.style.display = "none"; return; }
+      boxes.push(b); n.style.transform = `translate(${b.x}px,${b.y}px)`; n.style.visibility = "";
+    });
+  }
   function wrapName(n) { const w = n.split(" "); const lines = [""]; w.forEach(x => { if ((lines[lines.length - 1] + " " + x).trim().length > 14 && lines[lines.length - 1]) lines.push(x); else lines[lines.length - 1] = (lines[lines.length - 1] + " " + x).trim(); }); return lines.length > 3 ? lines.slice(0, 2).concat([lines.slice(2).join(" ")]) : lines; }
   function drawMap() {
     const el = $("#map"); if (!el) return;
@@ -624,17 +678,15 @@
       const s0 = g[PLAN.startId]; if (s0.f === f) marks += `<g class="start"><circle cx="${s0.x}" cy="${s0.y}" r="12"/><circle cx="${s0.x}" cy="${s0.y}" r="5" class="in"/></g>`;
       if (PLAN.endId && g[PLAN.endId].f === f) marks += `<g class="finish"><rect x="${g[PLAN.endId].x - 11}" y="${g[PLAN.endId].y - 11}" width="22" height="22" rx="5"/></g>`;
       PLAN.ordered.forEach((s, k) => { if (s.type === "svc") { const n = g[s.loc]; if (n.f === f) marks += `<g class="svcstop"><circle cx="${n.x}" cy="${n.y}" r="12"/><text x="${n.x}" y="${n.y + 5}" text-anchor="middle">${k + 1}</text></g>`; } });
-      if (st && st.f === f && S.navStep < PLAN.steps.length) marks += `<g class="you"><circle class="pulse" cx="${st.at.x}" cy="${st.at.y}" r="14"/><circle cx="${st.at.x}" cy="${st.at.y}" r="10"/><text x="${st.at.x}" y="${st.at.y - 20}" text-anchor="middle">${esc(t("here"))}</text></g>`;
+      if (st && st.f === f && S.navStep < PLAN.steps.length) marks += `<g class="you"><circle class="pulse" cx="${st.at.x}" cy="${st.at.y}" r="14"/><circle cx="${st.at.x}" cy="${st.at.y}" r="10"/></g>`;
     }
-    el.innerHTML = `<svg viewBox="${VB.x} ${VB.y} ${VB.w} ${VB.h}" role="img" aria-label="${esc(m.name)} · ${floorLabel(f)}"><rect class="floorbg" x="14" y="14" width="${MAP_W - 28}" height="${MAP_H - 52}" rx="28"/>${corridors}${free}${route}${shops}${svcs}${conns}${entry}${marks}${zones}<text class="flabel" x="${MAP_W - 30}" y="${MAP_H - 14}" text-anchor="end">${floorLabel(f)}</text></svg>`;
+    el.innerHTML = `<svg viewBox="${VB.x} ${VB.y} ${VB.w} ${VB.h}" role="img" aria-label="${esc(m.name)} · ${floorLabel(f)}"><rect class="floorbg" x="14" y="14" width="${MAP_W - 28}" height="${MAP_H - 52}" rx="28"/>${corridors}${free}${route}${shops}${svcs}${conns}${entry}${marks}${zones}<text class="flabel" x="${MAP_W - 30}" y="${MAP_H - 14}" text-anchor="end">${floorLabel(f)}</text></svg><div class="lbl">${stepLabels()}</div>`;
+    layoutLabels();
     const other = PLAN ? [...new Set(PLAN.legs.flatMap(L => (L.path || []).map(p => g[p.id].f)))].filter(x => x !== f) : [];
     const cont = $("#cont"); if (cont) cont.innerHTML = other.length ? other.map(x => `<button class="chip on" data-act="floor" data-f="${x}">${esc(t("continuesOn", { f: x }))} →</button>`).join("") : "";
   }
-  function focusStep() {
-    const st = curStep(); if (!st) return;
-    if (VB.w < MAP_W) { VB = clampVB({ ...VB, x: st.at.x - VB.w / 2, y: st.at.y - VB.h / 2 }); }
-  }
-  window.addEventListener("resize", () => { if (S.screen === "nav") { fitVB(false); setVB(); } });
+  function focusStep() { vbUser = false; }
+  window.addEventListener("resize", () => { if (S.screen === "nav" && $("#map")) { fitVB(false); setVB(); } });
   function announceStep(fromAction) { const st = curStep(); if (fromAction && st && S.navStep < PLAN.steps.length) { speak(st.text); buzz(); } }
 
   /* fiche magasin sur la carte */
@@ -706,7 +758,7 @@
       case "generate": if (!S.stops.length) return; S.navStep = 0; S.mapFloor = null; go("plan"); $("main").classList.add("analysing"); setTimeout(() => { const m = $("main"); m && m.classList.remove("analysing"); }, 450); compute(); render(); break;
       case "keep": { const st = S.stops.find(x => x.type === d.type && (x.name || x.kind) === d.k); if (st) st.pinned = true; compute(); render(); break; }
       case "startNav": S.navStart = Date.now(); S.navStep = 0; S.mapFloor = null; vbUser = false; go("nav"); announceStep(true); break;
-      case "floor": S.mapFloor = +d.f; render(); break;
+      case "floor": S.mapFloor = +d.f; vbUser = false; render(); break;
       case "mapMode": S.mapMode = d.m; render(); break;
       case "svRecenter": WM_STREET.recenter(); break;
       case "sv3d": S.sv2d = !WM_STREET.toggle3d(); save(); break;
@@ -728,8 +780,8 @@
       case "prev": S.navStep = Math.max(0, S.navStep - 1); S.mapFloor = null; focusStep(); render(); announceStep(true); break;
       case "jump": S.navStep = +d.i; S.mapFloor = null; focusStep(); render(); announceStep(true); break;
       case "repeat": { const st = curStep(); if (st) { speak(st.text, true); buzz(); } break; }
-      case "zin": case "zout": { const k = a === "zin" ? 0.75 : 1.33; const cx = VB.x + VB.w / 2, cy = VB.y + VB.h / 2; const w = Math.min(MAP_W * 1.4, Math.max(180, VB.w * k)), h = w * VB.h / VB.w; vbUser = true; VB = clampVB({ x: cx - w / 2, y: cy - h / 2, w, h }); setVB(); break; }
-      case "zreset": vbUser = false; fitVB(true); setVB(); break;
+      case "zin": case "zout": zoomBy(a === "zin" ? 0.75 : 1 / 0.75); break;
+      case "zreset": S.planAll = !S.planAll; vbUser = false; render(); break;
       case "pickStart": picking = true; render(); break;
       case "pickCancel": picking = false; render(); break;
       case "closeSheet": closeSheet(); break;
