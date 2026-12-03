@@ -259,11 +259,12 @@
     return S.stops.length ? `<ol class="stops">${S.stops.map((st, i) => { const s = st.type === "store" ? STORES.find(x => x.id === st.id) : null; return `<li><span class="st-n">${i + 1}</span><span class="st-t"><b>${esc(stopLabel(st))}</b><small>${st.type === "store" ? (s && s.levels ? esc(s.levels.map(lvl).join(", ")) : esc(t("lvlNA"))) : esc(t("svcNearest"))}</small>${st.type === "store" ? `<label class="spend">${esc(t("spend"))} <input type="number" min="0" step="1" inputmode="numeric" value="${Number(st.spend) || 0}" data-act="spend" data-i="${i}" aria-label="${esc(t("spend"))} ${esc(st.name)}"> €</label>` : ""}</span><span class="st-a">${i > 0 ? `<button class="icb sm" data-act="up" data-i="${i}" aria-label="${esc(t("up"))}">${ic("up")}</button>` : ""}<button class="icb sm" data-act="rm" data-i="${i}" aria-label="${esc(t("remove"))} ${esc(stopLabel(st))}">${ic("x")}</button></span></li>`; }).join("")}</ol><p class="sub">${esc(t("prioHint"))}</p>` : `<p class="empty">${esc(t("noStops"))}</p>`;
   }
   function entrances() { return MODEL ? MODEL.feats.filter(f => f.k === "ent" && f.pt) : []; }
+  /* entrées nommées (une par nom et par niveau) + entrées principales sans nom ; sinon toutes */
+  function namedEntrances() { const all = entrances(), seen = new Set(), out = []; all.forEach(f => { if (!f.n && f.e !== "main") return; const k = (f.n || "main") + "@" + (f.l || [0])[0]; if (seen.has(k)) return; seen.add(k); out.push(f); }); return out.length ? out.sort((a, b) => (a.n || "").localeCompare(b.n || "", "fr")) : all.slice(0, 12); }
   function startOptions() {
-    const ents = entrances();
     const opts = [];
     if (S.ipos && S.ipos.mall === S.mall) opts.push(["here", t("myPos") + (S.ipos.label ? " · " + S.ipos.label : "")]);
-    ents.forEach(f => opts.push(["ent:" + f.id, (f.n || t("lgEnt")) + " · " + lvl((f.l || [0])[0])]));
+    namedEntrances().forEach(f => opts.push(["ent:" + f.id, (f.n || t("mainEnt")) + " · " + lvl((f.l || [0])[0])]));
     if (!opts.length) opts.push(["center", t("startCenter")]);
     const cur = S.startEnt || (opts[0] && opts[0][0]);
     return opts.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`).join("");
@@ -313,7 +314,7 @@
     const ents = entrances();
     const pick = S.startEnt && S.startEnt.startsWith("ent:") ? ents.find(f => "ent:" + f.id === S.startEnt) : null;
     if (S.ipos && S.ipos.mall === S.mall && !S.startEnt) return { l: S.ipos.l, x: S.ipos.x, y: S.ipos.y };
-    const f = pick || ents.find(e => e.e === "main") || ents[0];
+    const f = pick || namedEntrances().find(e => e.e === "main") || namedEntrances()[0] || ents[0];
     if (f) return { l: (f.l || [0])[0], x: f.pt[0], y: f.pt[1] };
     const lv = MODEL.levels.includes(0) ? 0 : MODEL.levels[0] || 0; return { l: lv, x: 0, y: 0 };
   }
@@ -509,6 +510,7 @@
   }
   function announceStep(force) { const steps = allSteps(), st = steps[Math.min(S.navStep, steps.length - 1)]; if (!st) return; announce(st.text); if (force) { speak(st.text); buzz(); } }
   function mountPlan() {
+    follow = true;
     mountIndoor("imap").then(im => {
       if (!im) { const np = $("#navp"); if (np) np.innerHTML = navPanel(); return; }
       if (S.stops.length) compute();

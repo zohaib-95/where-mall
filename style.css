@@ -677,3 +677,5 @@ body.contrast .sheet, body.contrast .gps-side, body.contrast .poscard, body.cont
 .timeline li > span:not(.tl-dot):not(.tl-walk) { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .tlegs li > span:last-child { display: block; }
 .tlegs li > span:last-child small { display: block; }
+.zfar .im-poi.anon, .zmid .im-poi.anon { display: none; }
+.zfar .im-foot { stroke-width: 1.4; }

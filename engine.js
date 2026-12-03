@@ -111,7 +111,15 @@ const WM = (() => {
       let best = { total: Infinity }, bestOrder = active;
       if (active.length <= 7) permutations(active).forEach(o => { const r = evalOrder(o); if (r.total < best.total) { best = r; bestOrder = o; } });
       else { const left = active.slice(), order = []; let prev = 0; while (left.length) { let bi = 0, bc = Infinity; left.forEach((a, k) => idx[a.i].forEach(p => { if (M[prev][p] < bc) { bc = M[prev][p]; bi = k; } })); const a = left.splice(bi, 1)[0]; order.push(a); prev = idx[a.i].reduce((x, p) => M[prev][p] < M[prev][x] ? p : x, idx[a.i][0]); } bestOrder = order; best = evalOrder(order); let improved = true; while (improved) { improved = false; for (let a = 0; a < bestOrder.length - 1; a++) for (let b = a + 1; b < bestOrder.length; b++) { const cand = bestOrder.slice(0, a).concat(bestOrder.slice(a, b + 1).reverse(), bestOrder.slice(b + 1)); const r = evalOrder(cand); if (r.total < best.total - 1e-6) { best = r; bestOrder = cand; improved = true; } } } }
-      if (best.total === Infinity && active.length) { const victim = active.filter(a => !a.s.pinned).pop() || active[active.length - 1]; victim.s.out = "access"; removed.push({ ...victim.s, reason: "access" }); continue; }
+      if (best.total === Infinity && active.length) {
+        /* l'arrêt le moins bien relié est retiré ; on distingue « pas de chemin cartographié » et « inaccessible avec vos besoins » */
+        const reach = a => idx[a.i].some(p => M[0][p] < Infinity);
+        const victim = active.find(a => !reach(a)) || active.filter(a => !a.s.pinned).pop() || active[active.length - 1];
+        const restricted = !prof.esc || !prof.stairs;
+        let reason = "noroute";
+        if (restricted) { const free = R.matrix([pts[0], ...idx[victim.i].map(p => pts[p])], { ...prof, esc: true, stairs: true }); if (free[0].slice(1).some(v => v < Infinity)) reason = "access"; }
+        victim.s.out = reason; removed.push({ ...victim.s, reason }); continue;
+      }
       const ordered = bestOrder.map((a, k) => ({ ...a.s, to: pts[best.pick[k]] }));
       const walkS = best.total || 0;
       const visit = ordered.reduce((x, s) => x + visitOf(s), 0), spend = ordered.reduce((x, s) => x + spendOf(s), 0), storesN = ordered.filter(s => s.type === "store").length;

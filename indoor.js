@@ -158,6 +158,13 @@ const WM_INDOOR = (() => {
       const t = w.tags; if (!t) return;
       const L = levelsOf(t), id = "w" + w.id;
       if (closed(w) && (t.indoor || (L && (t.shop || t.amenity)) || (L && t.area === "yes"))) return addPoly(id, t, wayPts(w));
+      /* chemins piétons extérieurs (sans niveau) : ils relient les entrées des boutiques du rez-de-chaussée */
+      if (!L && !t.indoor && (t.highway === "pedestrian" || t.highway === "footway" || t.highway === "path" || t.highway === "living_street") && t.tunnel !== "yes" && t.layer == null) {
+        const pts = wayPts(w); if (pts.length < 2) return;
+        if (closed(w) && t.area === "yes") feats.push({ k: "area", id, l: [0], p: simplify(pts, 0.25), out: 1 });
+        else feats.push({ k: "foot", id, l: [0], p: simplify(pts, 0.2), out: 1 });
+        used.add(id); return;
+      }
       /* liaisons et chemins linéaires */
       if (t.highway === "steps" || t.highway === "elevator" || ((t.highway === "footway" || t.highway === "pedestrian" || t.highway === "corridor" || t.highway === "path") && L) || (t.indoor === "wall" && L)) {
         const pts = wayPts(w); if (pts.length < 2) return;
@@ -196,8 +203,15 @@ const WM_INDOOR = (() => {
       }
     });
     /* ne garder que ce qui est dans le centre (contour + 25 m) ou, à défaut, dans la zone demandée */
-    const keepPt = (pt, f) => outline ? (inPoly(pt, outline) || distToPoly(pt, outline) < (f.l ? 25 : 3)) : (Math.abs(pt[0]) < meta.radius && Math.abs(pt[1]) < meta.radius);
-    const kept = feats.filter(f => keepPt(f.pt || centroid(f.p), f));
+    /* surfaces et lignes : dans le contour du centre ou à moins de 60 m (les niveaux souterrains débordent souvent du bâtiment) ;
+       points (boutiques, entrées, services) : dans le contour, ou à l'intérieur d'une surface intérieure du même niveau.
+       Ainsi les commerces des rues voisines ne sont pas pris pour des boutiques du centre. */
+    const inZone = (pt, d) => outline ? (inPoly(pt, outline) || distToPoly(pt, outline) < d) : (Math.abs(pt[0]) < meta.radius && Math.abs(pt[1]) < meta.radius);
+    const shapes = feats.filter(f => !f.pt && (f.out ? inZone(centroid(f.p), 30) || f.p.some(q => inZone(q, 5)) : inZone(centroid(f.p), 60)));
+    const indoorPolys = shapes.filter(f => f.p.length > 3 && /^(corridor|area|room|level|elevroom|stairsroom)$/.test(f.k) && !f.out);
+    const insideIndoor = (pt, L) => indoorPolys.some(f => (!L || !f.l || f.l.some(l => L.includes(l))) && inPoly(pt, f.p));
+    const pts2 = feats.filter(f => f.pt && (outline ? (inPoly(f.pt, outline) || (f.k === "ent" && distToPoly(f.pt, outline) < 4) || (f.l && insideIndoor(f.pt, f.l))) : inZone(f.pt, 0)));
+    const kept = shapes.concat(pts2);
     /* une boutique ponctuelle à l'intérieur d'une pièce sans nom donne son nom à la pièce */
     kept.filter(f => f.k === "shop" && f.l).forEach(s => {
       const room = kept.find(r => r.k === "room" && r.l.some(l => s.l.includes(l)) && inPoly(s.pt, r.p) && (!r.n || nm(r.n) === nm(s.n)));
@@ -206,7 +220,7 @@ const WM_INDOOR = (() => {
     const out = kept.filter(f => !f.merged);
     const lv = new Set(); out.forEach(f => (f.l || []).forEach(l => lv.add(l)));
     const indoorN = out.filter(f => f.k === "corridor" || f.k === "area" || f.k === "room" || f.k === "level").length;
-    return { v: 1, mall: meta.id, name: meta.name, origin: [lat0, lon0], fetched: new Date().toISOString(), src: "OpenStreetMap", license: "ODbL", outline, levels: [...lv].sort((a, b) => a - b), feats: out, indoorN };
+    return { v: 2, mall: meta.id, name: meta.name, origin: [lat0, lon0], fetched: new Date().toISOString(), src: "OpenStreetMap", license: "ODbL", outline, levels: [...lv].sort((a, b) => a - b), feats: out, indoorN };
   }
   const nm = v => String(v || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
   function distToPoly(pt, p) { let d = Infinity; for (let i = 0, j = p.length - 1; i < p.length; j = i++) d = Math.min(d, segDist(pt, p[j], p[i])); return d; }
@@ -229,7 +243,7 @@ const WM_INDOOR = (() => {
     for (const u of OVERPASS) { try { return await fetchJSON(u, { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" } }, 25000); } catch (err) {} }
     throw new Error("osm");
   }
-  const CACHE_DAYS = 7, ckey = id => "wm-indoor-v1-" + id;
+  const CACHE_DAYS = 7, ckey = id => "wm-indoor-v2-" + id;
   /* load(mall, {live}) → modèle. mall = {id, name, lat, lon, bbox:[ouest,sud,est,nord]}
      Ordre : mémoire → cache du navigateur (7 jours) → instantané (m.snapshot, facultatif) → OpenStreetMap en direct */
   async function load(m, opts) {
@@ -237,7 +251,7 @@ const WM_INDOOR = (() => {
     if (!opts.live && mem[m.id]) return mem[m.id];
     let model = null;
     if (!opts.live) {
-      try { const c = JSON.parse(localStorage.getItem(ckey(m.id)) || "null"); if (c && c.v === 1 && Date.now() - Date.parse(c.fetched) < CACHE_DAYS * 864e5) { model = c; model.cached = true; } } catch (e) {}
+      try { Object.keys(localStorage).filter(k => k.startsWith("wm-indoor-v1-")).forEach(k => localStorage.removeItem(k)); const c = JSON.parse(localStorage.getItem(ckey(m.id)) || "null"); if (c && c.v === 2 && Date.now() - Date.parse(c.fetched) < CACHE_DAYS * 864e5) { model = c; model.cached = true; } } catch (e) {}
       if (!model && m.snapshot) { try { model = await fetchJSON(m.snapshot, {}, 8000); model.snapshot = true; } catch (e) { model = null; } }
     }
     if (!model) {
