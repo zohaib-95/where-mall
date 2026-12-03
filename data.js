@@ -1,10 +1,8 @@
 /* Where Mall — données
-   - Plans intérieurs : chargés depuis OpenStreetMap (voir indoor.js). Aucune position de magasin n'est inventée.
-   - Listes officielles d'enseignes (annuaires des centres) : utilisées pour la recherche ; une enseigne absente
-     d'OpenStreetMap est signalée « emplacement non cartographié ».
-   - Niveaux indiqués dans les listes officielles : Westfield (Forum des Halles, Les 4 Temps, La Part-Dieu),
-     O'Parinor (oparinor.klepierre.fr, sans niveau sauf C&A).
-   - Marques → enseignes : déductions (« susceptible de vendre »), à confirmer en magasin. */
+   - Enseignes, niveaux et zones : repris de la version actuelle de l'application (annuaires officiels Westfield consultés).
+   - Plan intérieur (couloirs, emplacements x/y, ascenseurs, toilettes…) : DONNÉES DE DÉMONSTRATION FICTIVES.
+     Le niveau de chaque magasin est réel, sa position sur le plan ne l'est pas.
+   - Marques vendues et prix indicatifs : DONNÉES DE DÉMONSTRATION, non reliées aux stocks réels. */
 
 /* Catégories (fr / en / es) */
 const CATS = {
@@ -17,15 +15,13 @@ const CATS = {
   alimentation: { fr: "Alimentation", en: "Food", es: "Alimentación", color: "#B4532A" },
   sante: { fr: "Santé", en: "Health", es: "Salud", color: "#1F7A4D" },
   jouets: { fr: "Jouets", en: "Toys", es: "Juguetes", color: "#C2410C" },
-  resto: { fr: "Restauration", en: "Food and drink", es: "Restauración", color: "#A1471F" },
-  services: { fr: "Services", en: "Services", es: "Servicios", color: "#4B4468" },
-  autre: { fr: "Autre", en: "Other", es: "Otro", color: "#6B6585" }
+  services: { fr: "Services", en: "Services", es: "Servicios", color: "#4B4468" }
 };
 
-/* Listes officielles : [nom, catégorie, niveau (null si inconnu), zone, tags produits]. bbox = [ouest, sud, est, nord] pour OpenStreetMap. */
+/* [nom, catégorie, niveau, zone, tags produits, dépense typique € (démo)] */
 const MALLS = {
   forum: {
-    name: "Westfield Forum des Halles", city: "Paris 1er", lat: 48.8625, lon: 2.3470, bbox: [2.3440, 48.8610, 2.3490, 48.8638],
+    name: "Westfield Forum des Halles", city: "Paris 1er", lat: 48.8625, lon: 2.3470,
     url: "https://www.westfield.com/fr/france/forumdeshalles/boutiques",
     floors: [0, -1, -2, -3], entry: 0,
     stores: [
@@ -72,7 +68,7 @@ const MALLS = {
     ]
   },
   quatre: {
-    name: "Westfield Les 4 Temps / CNIT", city: "Puteaux (La Défense)", lat: 48.8913, lon: 2.2388, bbox: [2.2335, 48.8885, 2.2440, 48.8935],
+    name: "Westfield Les 4 Temps / CNIT", city: "Puteaux (La Défense)", lat: 48.8913, lon: 2.2388,
     url: "https://www.westfield.com/fr/france/les4temps/boutiques",
     floors: [0, 1], entry: 0,
     stores: [
@@ -103,7 +99,7 @@ const MALLS = {
     ]
   },
   lpd: {
-    name: "Westfield La Part-Dieu", city: "Lyon 3e", lat: 45.7610, lon: 4.8560, bbox: [4.8525, 45.7592, 4.8595, 45.7628],
+    name: "Westfield La Part-Dieu", city: "Lyon 3e", lat: 45.7610, lon: 4.8560,
     url: "https://www.westfield.com/fr/france/lapartdieu/boutiques",
     floors: [0, 1, 2], entry: 0,
     stores: [
@@ -134,170 +130,8 @@ const MALLS = {
     ],
     food: 2, parking: 0, atm: [0]
   },
-  oparinor: {
-    name: "O'Parinor", city: "Aulnay-sous-Bois", lat: 48.9570, lon: 2.4757, bbox: [2.4735, 48.9538, 2.4792, 48.9604],
-    url: "https://oparinor.klepierre.fr/boutiques-restaurants",
-    stores: [
-      ["5àsec", "services", null, "", ["cles"]],
-      ["ACTION", "maison", null, "", ["maison", "cadeau", "jouet"]],
-      ["Adopt", "beaute", null, "", ["parfum", "maquillage"]],
-      ["Alain Afflelou", "sante", null, "", ["lunettes"]],
-      ["Album", "autre", null, "", []],
-      ["Amyloo", "autre", null, "", []],
-      ["Armand Thiery Homme", "mode", null, "", ["vetement"]],
-      ["Atacadao", "alimentation", null, "", ["alimentaire"]],
-      ["ATB", "autre", null, "", []],
-      ["Atelier Gabriella", "autre", null, "", []],
-      ["Atol Les Opticiens", "sante", null, "", ["lunettes"]],
-      ["BabooTéa", "resto", null, "", ["resto"]],
-      ["BAZE", "autre", null, "", []],
-      ["Beauty Phone", "tech", null, "", ["telephone"]],
-      ["Beautélicious", "beaute", null, "", ["maquillage", "soin"]],
-      ["Bel Chou's", "alimentation", null, "", ["alimentaire"]],
-      ["Bershka", "mode", null, "", ["vetement"]],
-      ["Big M", "resto", null, "", ["resto"]],
-      ["Biotech USA", "sante", null, "", ["sante"]],
-      ["Bleu Libellule", "beaute", null, "", ["coiffure", "soin"]],
-      ["Body Minute", "beaute", null, "", ["soin"]],
-      ["Bouygues Telecom", "tech", null, "", ["telephone"]],
-      ["Brendy's", "autre", null, "", []],
-      ["Brioche Dorée", "resto", null, "", ["resto"]],
-      ["BSL", "autre", null, "", []],
-      ["Burger King", "resto", null, "", ["resto"]],
-      ["C&A Niveaux 0", "mode", 0, "", ["vetement"]],
-      ["C&A Niveaux 1", "mode", 1, "", ["vetement"]],
-      ["Celio", "mode", null, "", ["vetement"]],
-      ["Centre Medical O'Parinor", "sante", null, "", ["sante"]],
-      ["Cezam", "autre", null, "", []],
-      ["Chaussea", "mode", null, "", ["chaussure"]],
-      ["Chicken Spot", "resto", null, "", ["resto"]],
-      ["Chicken street", "resto", null, "", ["resto"]],
-      ["Christine Laure", "mode", null, "", ["vetement"]],
-      ["Cinéma UGC", "culture", null, "", []],
-      ["Clippers", "beaute", null, "", ["coiffure"]],
-      ["Courir", "mode", null, "", ["chaussure", "vetement"]],
-      ["Crêpe Touch", "resto", null, "", ["resto"]],
-      ["Darty", "tech", null, "", ["telephone", "ordinateur", "audio", "jeuvideo", "electromenager"]],
-      ["Decimas", "sport", null, "", ["sport", "vetement", "chaussure"]],
-      ["Del Arte", "resto", null, "", ["resto"]],
-      ["Dozz Beauty", "beaute", null, "", ["maquillage", "soin"]],
-      ["Dream Games", "culture", null, "", ["jeuvideo"]],
-      ["Décathlon", "sport", null, "", ["sport", "chaussure", "vetement"]],
-      ["Délices D'Asie", "resto", null, "", ["resto"]],
-      ["E Clope store", "culture", null, "", []],
-      ["Exepxion", "autre", null, "", []],
-      ["Feu Vert", "services", null, "", []],
-      ["Flunch", "resto", null, "", ["resto"]],
-      ["Fnac", "tech", null, "", ["telephone", "ordinateur", "audio", "jeuvideo", "livre", "electromenager"]],
-      ["Fnac Service/Billeterie", "culture", null, "", []],
-      ["Foot korner", "mode", null, "", ["chaussure", "vetement"]],
-      ["Foot korner sneakers", "mode", null, "", ["chaussure"]],
-      ["Foot Locker", "mode", null, "", ["chaussure", "vetement"]],
-      ["Franck Provost", "beaute", null, "", ["coiffure"]],
-      ["Francuir (bas)", "mode", null, "", ["vetement"]],
-      ["Francuir (haut)", "mode", null, "", ["vetement"]],
-      ["FREE", "tech", null, "", ["telephone"]],
-      ["G-Star Raw", "mode", null, "", ["vetement"]],
-      ["Grand Optical", "sante", null, "", ["lunettes"]],
-      ["Générale d'Optique", "sante", null, "", ["lunettes"]],
-      ["H&M", "mode", null, "", ["vetement"]],
-      ["Helvetica", "autre", null, "", []],
-      ["HISTOIRE D'OR Boutique haut", "mode", null, "", ["bijoux"]],
-      ["Histoire d'Or", "mode", null, "", ["bijoux"]],
-      ["Hollyghost", "autre", null, "", []],
-      ["Häagen-Dazs Café", "resto", null, "", ["resto"]],
-      ["Imo Lavage", "services", null, "", []],
-      ["Inda Coffee", "resto", null, "", ["resto"]],
-      ["Intersport", "sport", null, "", ["sport", "chaussure", "vetement"]],
-      ["INVITI", "autre", null, "", []],
-      ["IZAC", "mode", null, "", ["vetement"]],
-      ["JD Sport", "sport", null, "", ["chaussure", "vetement", "sport"]],
-      ["Jeff de Bruges", "alimentation", null, "", ["alimentaire", "cadeau"]],
-      ["Jules", "mode", null, "", ["vetement"]],
-      ["Kiabi", "mode", null, "", ["vetement"]],
-      ["Kiko Milano", "beaute", null, "", ["maquillage"]],
-      ["Kiosque accueil", "services", null, "", []],
-      ["Kozza", "autre", null, "", []],
-      ["Krispy kreme", "resto", null, "", ["resto"]],
-      ["Krys Optique", "sante", null, "", ["lunettes"]],
-      ["La boutique du coiffeur", "beaute", null, "", ["coiffure", "soin"]],
-      ["La Casa de las Carcasas", "tech", null, "", ["telephone"]],
-      ["La cordonnerie parisienne", "services", null, "", ["cles"]],
-      ["La croissanterie", "resto", null, "", ["resto"]],
-      ["La Factoria", "resto", null, "", ["resto"]],
-      ["La Gazelle d'Or", "alimentation", null, "", ["alimentaire"]],
-      ["Lacoste", "mode", null, "", ["vetement"]],
-      ["Le Chill", "resto", null, "", ["resto"]],
-      ["LNT Paris", "autre", null, "", []],
-      ["Lokma", "resto", null, "", ["resto"]],
-      ["Lorenzo", "autre", null, "", []],
-      ["Loris parfum", "beaute", null, "", ["parfum"]],
-      ["Lovisa", "mode", null, "", ["bijoux"]],
-      ["Ludivine Passion", "autre", null, "", []],
-      ["Maison Azalée", "autre", null, "", []],
-      ["Mango", "mode", null, "", ["vetement"]],
-      ["Mango's", "autre", null, "", []],
-      ["Manège Doll Beach", "culture", null, "", []],
-      ["Manège Jules Verne", "culture", null, "", []],
-      ["Marc Orian", "mode", null, "", ["bijoux"]],
-      ["Marionnaud", "beaute", null, "", ["parfum", "maquillage", "soin"]],
-      ["Marwa", "autre", null, "", []],
-      ["Maxxi Games", "culture", null, "", ["jeuvideo"]],
-      ["Mayda", "autre", null, "", []],
-      ["Maître Dattier", "alimentation", null, "", ["alimentaire"]],
-      ["McDonald's", "resto", null, "", ["resto"]],
-      ["Menstore", "mode", null, "", ["vetement"]],
-      ["Micromania", "tech", null, "", ["jeuvideo"]],
-      ["Mobilicious", "tech", null, "", ["telephone"]],
-      ["Mokka", "resto", null, "", ["resto"]],
-      ["Mondial pare-brise", "services", null, "", []],
-      ["Montre Service", "services", null, "", ["bijoux"]],
-      ["My French Cantine", "resto", null, "", ["resto"]],
-      ["My sweet pops", "alimentation", null, "", ["alimentaire"]],
-      ["Nambo", "resto", null, "", ["resto"]],
-      ["Ninja Thaï", "resto", null, "", ["resto"]],
-      ["NKD TECH", "tech", null, "", ["telephone"]],
-      ["Normal", "maison", null, "", ["maison", "soin", "cadeau"]],
-      ["NYX PROFESSIONAL MAKEUP", "beaute", null, "", ["maquillage"]],
-      ["O'TACOS", "resto", null, "", ["resto"]],
-      ["Okaïdi-Obaïbi", "mode", null, "", ["vetement"]],
-      ["On air", "autre", null, "", []],
-      ["Onyxia", "mode", null, "", ["vetement"]],
-      ["Orange", "tech", null, "", ["telephone"]],
-      ["Orchestra", "mode", null, "", ["vetement"]],
-      ["Parfois", "mode", null, "", ["bijoux"]],
-      ["Pharmacie O'Parinor", "sante", null, "", ["sante", "soin"]],
-      ["Pimp It", "autre", null, "", []],
-      ["Pitaya", "resto", null, "", ["resto"]],
-      ["Pixou Phone", "tech", null, "", ["telephone"]],
-      ["Primark", "mode", null, "", ["vetement", "chaussure", "maison"]],
-      ["Promovacances", "services", null, "", []],
-      ["Quick", "resto", null, "", ["resto"]],
-      ["Rituals", "beaute", null, "", ["soin", "parfum"]],
-      ["SEGAFREDO- Bar Brasserie", "resto", null, "", ["resto"]],
-      ["Sephora", "beaute", null, "", ["parfum", "maquillage", "soin"]],
-      ["SFR", "tech", null, "", ["telephone"]],
-      ["Smash Bro", "resto", null, "", ["resto"]],
-      ["Snipes", "mode", null, "", ["chaussure", "vetement"]],
-      ["So fête", "culture", null, "", ["cadeau"]],
-      ["Stockmark", "autre", null, "", []],
-      ["Stradivarius", "mode", null, "", ["vetement"]],
-      ["Subway", "resto", null, "", ["resto"]],
-      ["SUSHI KYO", "resto", null, "", ["resto"]],
-      ["Swarovski", "mode", null, "", ["bijoux"]],
-      ["Tabac et Presse O'Parinor", "culture", null, "", ["livre"]],
-      ["Teen Fashion", "mode", null, "", ["vetement"]],
-      ["Undiz", "mode", null, "", ["lingerie", "vetement"]],
-      ["Waffle Factory", "resto", null, "", ["resto"]],
-      ["Winuts", "autre", null, "", []],
-      ["Wycon", "beaute", null, "", ["maquillage"]],
-      ["Yogurt factory", "resto", null, "", ["resto"]],
-      ["Yves Rocher", "beaute", null, "", ["soin", "maquillage", "parfum"]],
-      ["Zara", "mode", null, "", ["vetement"]]
-    ]
-  },
   tdp: {
-    name: "Les Terrasses du Port", city: "Marseille 2e", lat: 43.3072, lon: 5.3653, bbox: [5.3625, 43.3055, 5.3680, 43.3090],
+    name: "Les Terrasses du Port", city: "Marseille 2e", lat: 43.3072, lon: 5.3653,
     url: "https://www.lesterrassesduport.com",
     floors: [], entry: null,
     stores: [
@@ -313,9 +147,9 @@ const MALLS = {
 };
 
 /* Autres grands centres de France : coordonnées approximatives, magasins pas encore intégrés */
-[["4t2", "Westfield Parly 2", "Le Chesnay", 48.8268, 2.1198], ["ve2", "Westfield Vélizy 2", "Vélizy-Villacoublay", 48.7826, 2.2190], ["ro2", "Westfield Rosny 2", "Rosny-sous-Bois", 48.8825, 2.4805], ["cse", "Westfield Carré Sénart", "Lieusaint", 48.6037, 2.5530], ["bep", "Belle Épine", "Thiais", 48.7570, 2.3940], ["cso", "Créteil Soleil", "Créteil", 48.7790, 2.4580], ["vde", "Val d'Europe", "Serris", 48.8540, 2.7840], ["aer", "Aéroville", "Tremblay-en-France", 48.9900, 2.5170], ["bgr", "Beaugrenelle", "Paris 15e", 48.8487, 2.2820], ["ev2", "Évry 2", "Évry-Courcouronnes", 48.6260, 2.4330], ["arc", "Les Arcades", "Noisy-le-Grand", 48.8420, 2.5530],
+[["4t2", "Westfield Parly 2", "Le Chesnay", 48.8268, 2.1198], ["ve2", "Westfield Vélizy 2", "Vélizy-Villacoublay", 48.7826, 2.2190], ["ro2", "Westfield Rosny 2", "Rosny-sous-Bois", 48.8825, 2.4805], ["cse", "Westfield Carré Sénart", "Lieusaint", 48.6037, 2.5530], ["bep", "Belle Épine", "Thiais", 48.7570, 2.3940], ["cso", "Créteil Soleil", "Créteil", 48.7790, 2.4580], ["vde", "Val d'Europe", "Serris", 48.8540, 2.7840], ["aer", "Aéroville", "Tremblay-en-France", 48.9900, 2.5170], ["opa", "O'Parinor", "Aulnay-sous-Bois", 48.9560, 2.4950], ["bgr", "Beaugrenelle", "Paris 15e", 48.8487, 2.2820], ["ev2", "Évry 2", "Évry-Courcouronnes", 48.6260, 2.4330], ["arc", "Les Arcades", "Noisy-le-Grand", 48.8420, 2.5530],
  ["eur", "Westfield Euralille", "Lille", 50.6370, 3.0730], ["v2", "V2", "Villeneuve-d'Ascq", 50.6430, 3.1330], ["con", "Confluence", "Lyon 2e", 45.7410, 4.8180], ["cds", "Carré de Soie", "Vaulx-en-Velin", 45.7650, 4.9210], ["glt", "Grand Littoral", "Marseille 15e", 43.3640, 5.3470], ["pol", "Polygone", "Montpellier", 43.6080, 3.8850], ["ody", "Odysseum", "Montpellier", 43.6040, 3.9190], ["nie", "Nice Étoile", "Nice", 43.7020, 7.2680], ["cap", "Cap 3000", "Saint-Laurent-du-Var", 43.6600, 7.1980], ["pri", "Polygone Riviera", "Cagnes-sur-Mer", 43.6730, 7.1600], ["gva", "Grand Var", "La Valette-du-Var", 43.1330, 5.9860], ["mer", "Mériadeck", "Bordeaux", 44.8380, -0.5880], ["bla", "Blagnac", "Blagnac (Toulouse)", 43.6475, 1.3765], ["ssg", "Espace Saint-Georges", "Toulouse", 43.6010, 1.4500], ["atl", "Atlantis", "Saint-Herblain (Nantes)", 47.2250, -1.6300], ["alm", "Alma", "Rennes", 48.0870, -1.6770], ["riv", "Rivetoile", "Strasbourg", 48.5730, 7.7600], ["pdh", "Place des Halles", "Strasbourg", 48.5870, 7.7450], ["toi", "La Toison d'Or", "Dijon", 47.3530, 5.0430], ["sse", "Saint-Sever", "Rouen", 49.4330, 1.0880], ["mus", "Muse", "Metz", 49.1080, 6.1800], ["ssb", "Saint-Sébastien", "Nancy", 48.6880, 6.1800], ["jau", "Centre Jaude", "Clermont-Ferrand", 45.7750, 3.0820], ["gpl", "Grand'Place", "Échirolles (Grenoble)", 45.1600, 5.7280]]
-  .forEach(([id, name, city, lat, lon]) => { MALLS[id] = { name, city, lat, lon, bbox: [lon - 0.0035, lat - 0.0024, lon + 0.0035, lat + 0.0024], stores: [], soon: true }; });
+  .forEach(([id, name, city, lat, lon]) => { MALLS[id] = { name, city, lat, lon, floors: [], entry: null, stores: [], food: null, parking: null, atm: [], soon: true }; });
 
 const CITIES = [["Paris", 48.8566, 2.3522], ["Lyon", 45.764, 4.8357], ["Marseille", 43.2965, 5.3698], ["Lille", 50.6292, 3.0573], ["Bordeaux", 44.8378, -0.5792], ["Toulouse", 43.6047, 1.4442], ["Nantes", 47.2184, -1.5536], ["Nice", 43.7102, 7.262], ["Montpellier", 43.6108, 3.8767], ["Strasbourg", 48.5734, 7.7521], ["Rennes", 48.1173, -1.6778], ["Rouen", 49.4432, 1.0999], ["Dijon", 47.322, 5.0415], ["Metz", 49.1193, 6.1757], ["Nancy", 48.6921, 6.1844], ["Grenoble", 45.1885, 5.7245], ["Clermont-Ferrand", 45.7772, 3.087], ["Toulon", 43.1242, 5.928]];
 
@@ -344,30 +178,81 @@ const PRODUCTS = {
   lunettes: ["lunettes", "lentilles", "optique", "opticien", "glasses", "gafas"],
   bijoux: ["bijou", "bijoux", "montre", "collier", "bague", "jewellery", "jewelry", "watch"],
   cles: ["cle", "cles", "double de cle", "cordonnerie", "keys"],
-  electromenager: ["electromenager", "aspirateur", "television", "tele", "tv"],
-  resto: ["restaurant", "manger", "burger", "pizza", "sushi", "cafe", "coffee", "snack", "dejeuner", "diner", "tacos", "crepe", "glace", "fast food", "bubble tea", "boulangerie", "food", "eat", "comer"]
+  electromenager: ["electromenager", "aspirateur", "television", "tele", "tv"]
 };
 
-/* Marques → enseignes susceptibles de les vendre (déduction, à confirmer en magasin) */
+/* Marques → enseignes susceptibles de les vendre (DÉMO, à confirmer en magasin) */
 const BRANDS = {
-  nike: { label: "Nike", words: ["nike", "air max", "airmax", "air force", "jordan", "dunk"], stores: ["Nike", "Intersport", "Foot Locker", "JD Sport", "Courir", "Snipes", "Foot korner", "Décathlon"], tag: "chaussure" },
-  adidas: { label: "Adidas", words: ["adidas", "stan smith", "superstar", "samba", "gazelle"], stores: ["Adidas", "Intersport", "Foot Locker", "JD Sport", "Courir", "Snipes", "Foot korner", "Décathlon"], tag: "chaussure" },
-  apple: { label: "Apple", words: ["apple", "iphone", "ipad", "airpods", "macbook", "mac", "apple watch"], stores: ["Apple", "Fnac", "Darty", "Free", "SFR", "Orange", "Bouygues Telecom"], tag: "telephone" },
-  samsung: { label: "Samsung", words: ["samsung", "galaxy"], stores: ["Samsung", "Fnac", "Darty", "Free", "SFR", "Orange", "Bouygues Telecom"], tag: "telephone" },
-  console: { label: "PlayStation · Xbox · Nintendo", words: ["playstation", "ps5", "ps4", "xbox", "nintendo", "switch"], stores: ["Micromania", "Fnac", "Darty", "Maxxi Games"], tag: "jeuvideo" },
-  lego: { label: "LEGO", words: ["lego"], stores: ["Lego"], tag: "jouet" },
-  luxe: { label: "Dior · Chanel · YSL", words: ["dior", "chanel", "ysl", "lancome", "guerlain"], stores: ["Sephora", "Marionnaud"], tag: "parfum" },
+  nike: { label: "Nike", words: ["nike", "air max", "airmax", "air force", "jordan", "dunk"], stores: ["Nike", "Intersport", "Foot Locker"], tag: "chaussure" },
+  adidas: { label: "Adidas", words: ["adidas", "stan smith", "superstar", "samba", "gazelle"], stores: ["Adidas", "Intersport", "Foot Locker"], tag: "chaussure" },
+  apple: { label: "Apple", words: ["apple", "iphone", "ipad", "airpods", "macbook", "mac", "apple watch"], stores: ["Apple Store", "Fnac", "Darty", "Free", "SFR"], tag: "telephone" },
+  samsung: { label: "Samsung", words: ["samsung", "galaxy"], stores: ["Fnac", "Darty", "Free", "SFR"], tag: "telephone" },
+  console: { label: "PlayStation · Xbox · Nintendo", words: ["playstation", "ps5", "ps4", "xbox", "nintendo", "switch"], stores: ["Micromania", "Fnac", "Darty"], tag: "jeuvideo" },
+  lego: { label: "LEGO", words: ["lego"], stores: ["Lego Store"], tag: "jouet" },
+  luxe: { label: "Dior · Chanel · YSL", words: ["dior", "chanel", "ysl", "lancome", "guerlain"], stores: ["Sephora"], tag: "parfum" },
   popmart: { label: "Pop Mart", words: ["labubu", "pop mart", "blind box"], stores: ["Pop Mart"], tag: "jouet" }
 };
 
-/* Services : leurs emplacements viennent d’OpenStreetMap (toilettes, ascenseurs, accueil, distributeurs…) */
+/* Services (emplacements fictifs sur le plan de démonstration) */
 const SERVICES = {
   wc: { fr: "Toilettes", en: "Toilets", es: "Aseos", words: ["toilette", "toilettes", "wc", "toilet", "toilets", "restroom", "aseo", "aseos", "bano"], glyph: "WC", minutes: 5 },
-  food: { fr: "Restauration", en: "Food and drink", es: "Restauración", words: ["restaurant", "restauration", "manger", "food", "eat", "cafe", "dejeuner", "restaurante", "comer"], glyph: "R", minutes: 25, spend: 15 },
+  food: { fr: "Restauration", en: "Food court", es: "Restauración", words: ["restaurant", "restauration", "manger", "food", "eat", "cafe", "dejeuner", "restaurante", "comer"], glyph: "R", minutes: 25, spend: 15 },
   atm: { fr: "Distributeur", en: "Cash machine", es: "Cajero", words: ["distributeur", "dab", "retrait", "atm", "cash", "billets", "cajero"], glyph: "€", minutes: 2 },
   parking: { fr: "Parking", en: "Car park", es: "Aparcamiento", words: ["parking", "voiture", "car park", "car", "aparcamiento", "coche"], glyph: "P", minutes: 0 },
   info: { fr: "Accueil", en: "Information", es: "Información", words: ["accueil", "information", "info", "aide", "help"], glyph: "i", minutes: 3 },
-  lift: { fr: "Ascenseur", en: "Lift", es: "Ascensor", words: ["ascenseur", "lift", "elevator"], glyph: "A", minutes: 0 },
-  exit: { fr: "Sortie", en: "Exit", es: "Salida", words: ["sortie", "entree", "porte", "exit", "entrance", "salida", "entrada"], glyph: "↦", minutes: 0 }
+  lift: { fr: "Ascenseur", en: "Lift", es: "Ascensor", words: ["ascenseur", "lift", "elevator"], glyph: "A", minutes: 0 }
 };
 
+/* ----- Plan de démonstration (unités : 1 = 0,25 m) ----- */
+const MAP_W = 1000, MAP_H = 670;
+const VX = [200, 500, 800];            // couloirs verticaux
+const VY = [100, 200, 320, 440, 540];  // croisements
+const HX = [60, 200, 350, 500, 650, 800, 940]; // couloir principal (y = 320)
+const SLOT_Y = [100, 200, 440, 540];
+/* Emplacements de boutiques : couloir x, croisement y, côté */
+const SLOTS = [];
+VX.forEach(x => SLOT_Y.forEach(y => ["L", "R"].forEach(side => SLOTS.push({ x, y, side }))));
+/* Liaisons verticales, identiques à chaque niveau */
+const CONNECTORS = [
+  { id: "liftA", kind: "lift", x: 350, y: 320, fr: "Ascenseur A", en: "Lift A", es: "Ascensor A", frArt: "l’ascenseur A", esArt: "el ascensor A" },
+  { id: "liftB", kind: "lift", x: 940, y: 320, fr: "Ascenseur B", en: "Lift B", es: "Ascensor B", frArt: "l’ascenseur B", esArt: "el ascensor B" },
+  { id: "esc", kind: "escalator", x: 650, y: 320, fr: "Escalator", en: "Escalator", es: "Escalera mecánica", frArt: "l’escalator", enArt: "the escalator", esArt: "la escalera mecánica" },
+  { id: "stairs", kind: "stairs", x: 500, y: 100, fr: "Escaliers", en: "Stairs", es: "Escaleras", frArt: "les escaliers", enArt: "the stairs", esArt: "las escaleras" }
+];
+/* Services fixes par niveau (démo) */
+function servicePoints(mall) {
+  const pts = [];
+  if (!mall.floors.length) return pts;
+  mall.floors.forEach(f => {
+    pts.push({ kind: "wc", f, x: 200, y: 320 });
+    if (mall.atm.includes(f)) pts.push({ kind: "atm", f, x: 500, y: 320 });
+    if (f === mall.entry) pts.push({ kind: "info", f, x: 60, y: 320 });
+    if (f === mall.food) pts.push({ kind: "food", f, x: 800, y: 320 });
+    if (f === mall.parking) pts.push({ kind: "parking", f, x: f === mall.entry ? 500 : 60, y: f === mall.entry ? 540 : 320 });
+  });
+  return pts;
+}
+
+/* Articles suggérés et prix indicatifs : catalogue de démonstration repris de la version précédente, non relié aux stocks ni aux prix réels */
+const PRODUCT_CATALOG={
+ "Fnac":[["Livre / manga (sélection)",12.99,"Culture"],["Manette filaire compatible PC",24.99,"Gaming"],["Casque audio entrée de gamme",39.99,"Audio"],["Enceinte Bluetooth compacte",49.99,"Audio"],["Manette sans fil",69.99,"Gaming"]],
+ "Micromania":[["Jeu vidéo en promotion (sélection)",19.99,"Gaming"],["Carte cadeau",25,"Gaming"],["Manette filaire",29.99,"Gaming"],["Accessoire gaming",39.99,"Gaming"]],
+ "Apple Store":[["Câble USB-C",25,"Accessoire"],["Adaptateur secteur USB-C",25,"Accessoire"],["AirTag",35,"Accessoire"],["Coque iPhone (sélection)",49,"Accessoire"]],
+ "Darty":[["Souris sans fil",14.99,"Informatique"],["Clavier compact",24.99,"Informatique"],["Écouteurs filaires",19.99,"Audio"],["Casque Bluetooth entrée de gamme",39.99,"Audio"]],
+ "Nike":[["Chaussettes de sport",12.99,"Sport"],["T-shirt de sport",24.99,"Vêtement"],["Short de sport",29.99,"Vêtement"],["Sac de sport",39.99,"Accessoire"]],
+ "Adidas":[["Chaussettes de sport",12.99,"Sport"],["T-shirt de sport",24.99,"Vêtement"],["Short de sport",29.99,"Vêtement"],["Sac de sport",39.99,"Accessoire"]],
+ "Intersport":[["Gourde de sport",9.99,"Sport"],["Chaussettes de sport",9.99,"Sport"],["Ballon de football",19.99,"Football"],["Sac de sport",29.99,"Accessoire"]],
+ "Decathlon":[["Gourde",5.99,"Sport"],["Chaussettes de sport",7.99,"Sport"],["Ballon de football",15.99,"Football"],["Sac de sport",19.99,"Accessoire"]],
+ "H&M":[["T-shirt basique",9.99,"Vêtement"],["Débardeur",7.99,"Vêtement"],["Chemise (sélection)",19.99,"Vêtement"],["Pantalon (sélection)",29.99,"Vêtement"]],
+ "Bershka":[["T-shirt (sélection)",12.99,"Vêtement"],["Débardeur (sélection)",9.99,"Vêtement"],["Haut (sélection)",19.99,"Vêtement"],["Pantalon (sélection)",29.99,"Vêtement"]],
+ "Uniqlo":[["T-shirt basique",14.90,"Vêtement"],["Chaussettes",4.90,"Vêtement"],["Sac bandoulière",19.90,"Accessoire"],["Sweat (sélection)",39.90,"Vêtement"]],
+ "Zara":[["T-shirt (sélection)",15.95,"Vêtement"],["Accessoire (sélection)",12.95,"Accessoire"],["Chemise (sélection)",29.95,"Vêtement"]],
+ "Sephora":[["Masque visage",5.99,"Beauté"],["Vernis (sélection)",9.99,"Beauté"],["Rouge à lèvres (sélection)",14.99,"Maquillage"],["Eau de parfum (format voyage)",24.99,"Parfum"]],
+ "Kiko Milano":[["Crayon pour les yeux",4.99,"Maquillage"],["Vernis à ongles",3.99,"Beauté"],["Mascara (sélection)",9.99,"Maquillage"],["Rouge à lèvres",11.99,"Maquillage"]],
+ "Pop Mart":[["Mini figurine (série sélectionnée)",14.99,"Collection"],["Blind box (série sélectionnée)",19.99,"Collection"],["Figurine (sélection)",29.99,"Collection"]],
+ "Lego Store":[["Petit set LEGO",9.99,"Jouet"],["Set LEGO (sélection)",19.99,"Jouet"],["Set LEGO (sélection)",29.99,"Jouet"]],
+ "Cultura":[["Carnet",4.99,"Papeterie"],["Roman (sélection)",8.99,"Livre"],["Manga (tome)",7.20,"Livre"],["Kit créatif",14.99,"Loisir"]],
+ "Aroma-Zone":[["Huile végétale (format découverte)",4.90,"Soin"],["Savon (sélection)",3.90,"Soin"],["Huile essentielle (sélection)",5.90,"Soin"]],
+ "Maisons du Monde":[["Bougie (sélection)",7.99,"Déco"],["Mug",5.99,"Maison"],["Coussin (sélection)",14.99,"Déco"]],
+ "Auchan":[["Gourde",5.99,"Accessoire"],["Snack / encas",2.99,"Alimentaire"],["Cahier",2.49,"Papeterie"]]
+};
